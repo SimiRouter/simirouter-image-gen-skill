@@ -19,7 +19,13 @@
 
 脚本默认优先读取 `~/.codex/auth.json` 顶层的 `OPENAI_API_KEY`。如果 Codex 采用自定义目录，则读取 `$CODEX_HOME/auth.json`。没有有效的 API Key，或 Codex 正在使用 ChatGPT 登录时，才回退到 `IMAGE_GEN_API_KEY`。
 
-**使用前确认：** `auth.json` 里的 `OPENAI_API_KEY` 必须是 SimiRouter Key。脚本按用户要求优先读取该值并发送给 SimiRouter；字段名无法识别签发方。如果其中是其他服务的 Key，SimiRouter 会拒绝请求，且不会回退到 `IMAGE_GEN_API_KEY`。脚本只读取认证文件，不修改文件，也不会输出 Key。
+**使用前确认：** `auth.json` 里的 `OPENAI_API_KEY` 必须是 SimiRouter Key。字段名无法识别签发方，所以首次使用前请在本机执行：
+
+```bash
+node scripts/image-gen.mjs --confirm-codex-key
+```
+
+此命令只在本机保存 Key 的 SHA-256 指纹，不联网、不保存 Key。之后脚本优先使用同一把已确认的 Codex Key；如果 Key 被替换，指纹不匹配时会回退到 `IMAGE_GEN_API_KEY`。如果不想确认或该 Key 属于其他服务，直接配置 `IMAGE_GEN_API_KEY`。
 
 ### 使用环境变量回退
 

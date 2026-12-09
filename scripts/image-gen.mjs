@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { lstat, open, readFile, stat, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 
 const gateway = 'https://api.dwchainless.com/v1/images/';
@@ -38,12 +40,18 @@ async function codexKey() {
   return usableKey(auth?.OPENAI_API_KEY);
 }
 
+const approvalFile = path.join(homedir(), '.simirouter-image-gen', 'approved-key.sha256');
+const fingerprint = (key) => createHash('sha256').update(key).digest('hex');
+
 async function resolveApiKey() {
-  const codex = await codexKey();
-  if (codex) return { key: codex, source: 'Codex auth.json' };
+  const approved = (await localText(approvalFile)).trim();
+  if (approved) {
+    const codex = await codexKey();
+    if (codex && fingerprint(codex) === approved) return { key: codex, source: 'Codex auth.json' };
+  }
   const fallback = usableKey(process.env.IMAGE_GEN_API_KEY);
   if (fallback) return { key: fallback, source: 'IMAGE_GEN_API_KEY' };
-  throw new Error('未找到可用的 SimiRouter 密钥。请在 ~/.codex/auth.json 设置 OPENAI_API_KEY，或配置 IMAGE_GEN_API_KEY。');
+  throw new Error('请设置 IMAGE_GEN_API_KEY；如已确认 Codex 中的密钥由 SimiRouter 签发，可按 INSTALL.md 在本机授权一次。');
 }
 
 function httpsImage(value) {
@@ -72,9 +80,11 @@ async function reference(value) {
 }
 
 async function main() {
+  const taskStarted = performance.now();
   const { values } = parseArgs({
     options: {
       check: { type: 'boolean' },
+      'confirm-codex-key': { type: 'boolean' },
       prompt: { type: 'string' },
       image: { type: 'string', multiple: true, default: [] },
       model: { type: 'string' },
@@ -83,8 +93,17 @@ async function main() {
       quality: { type: 'string' },
       'response-format': { type: 'string' },
       out: { type: 'string' },
+      timeout: { type: 'string', default: '600' },
     },
   });
+  if (values['confirm-codex-key']) {
+    const key = await codexKey();
+    if (!key) throw new Error('Codex 配置中没有可授权的 API Key。');
+    await mkdir(path.dirname(approvalFile), {recursive: true, mode: 0o700});
+    await writeFile(approvalFile, fingerprint(key) + '\n', {mode: 0o600});
+    console.log('已记录此 Key 用于 SimiRouter 的本机授权，未联网。');
+    return;
+  }
   const credentials = await resolveApiKey();
   if (values.check) {
     console.log(`离线检查通过，凭据来源为 ${credentials.source}。`);
@@ -131,57 +150,87 @@ async function main() {
     !['url', 'b64_json'].includes(responseFormat)
   )
     throw new Error('--response-format 可选 url 或 b64_json。');
+  const apiTimeout = Number(values.timeout);
+  if (!Number.isInteger(apiTimeout) || apiTimeout < 1 || apiTimeout > 3600)
+    throw new Error('--timeout 须为 1 到 3600 秒。该超时只限制 SimiRouter 请求。');
+  const model = values.model || process.env.IMAGE_GEN_MODEL || 'gpt-image-2.6-sunburst';
+  // Other models may not accept response_format; preserve their native default.
+  const effectiveResponseFormat = responseFormat ?? (model === 'gpt-image-2.6-sunburst'
+    ? (values.out ? 'b64_json' : 'url') : undefined);
 
-  const output = path.resolve(
-    values.out || 'generated-image-' + Date.now() + '.png'
-  );
-  if (path.extname(output).toLowerCase() !== '.png')
-    throw new Error('请选择 .png 输出路径。');
-  if (!(await stat(path.dirname(output))).isDirectory())
-    throw new Error('请选择已有的输出目录。');
-  try {
-    await lstat(output);
-    throw new Error('输出文件已存在，请换一个文件名。');
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+  let output;
+  if (effectiveResponseFormat !== 'url' || values.out) {
+    output = path.resolve(
+      values.out || 'generated-image-' + Date.now() + '.png'
+    );
+    if (path.extname(output).toLowerCase() !== '.png')
+      throw new Error('请选择 .png 输出路径。');
+    if (!(await stat(path.dirname(output))).isDirectory())
+      throw new Error('请选择已有的输出目录。');
+    try {
+      await lstat(output);
+      throw new Error('输出文件已存在，请换一个文件名。');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
   }
   const body = {
-    model:
-      values.model || process.env.IMAGE_GEN_MODEL || 'gpt-image-2.6-sunburst',
+    model,
     prompt,
     size: values.size,
     n: 1,
     output_format: 'png',
     ...(resolution !== undefined && { resolution }),
     ...(values.quality !== undefined && { quality: values.quality }),
-    ...(responseFormat !== undefined && { response_format: responseFormat }),
+    response_format: effectiveResponseFormat,
   };
   if (editing) {
     body.images = [];
     for (const image of values.image)
       body.images.push({ image_url: await reference(image) });
   }
-  const response = await fetch(gateway + (editing ? 'edits' : 'generations'), {
-    method: 'POST',
-    redirect: 'error',
-    signal: AbortSignal.timeout(600_000),
-    headers: {
-      Authorization: 'Bearer ' + credentials.key,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok)
+  const payload = JSON.stringify(body);
+  const apiStarted = performance.now();
+  if (apiStarted - taskStarted >= 60_000)
+    throw new Error('本地准备超过 60 秒，未向网关发送请求。');
+  process.stderr.write(`[SimiRouter] 开始请求，本地准备 ${((apiStarted - taskStarted) / 1000).toFixed(3)} 秒。\n`);
+  let response;
+  let raw;
+  try {
+    response = await fetch(gateway + (editing ? 'edits' : 'generations'), {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(apiTimeout * 1000),
+      headers: {
+        Authorization: 'Bearer ' + credentials.key,
+        'Content-Type': 'application/json',
+      },
+      body: payload,
+    });
+    raw = await response.text();
+  } catch (error) {
+    process.stderr.write(`[SimiRouter API] 请求失败，等待 ${((performance.now() - apiStarted) / 1000).toFixed(3)} 秒。\n`);
+    throw error;
+  }
+  const apiFinished = performance.now();
+  if (!response.ok) {
+    process.stderr.write(`[SimiRouter API] HTTP ${response.status}，耗时 ${((apiFinished - apiStarted) / 1000).toFixed(3)} 秒。\n`);
     throw new Error(
       'SimiRouter 返回 HTTP ' +
         response.status +
         '，请核对密钥分组、模型权限和使用日志。'
     );
-  const result = await response.json();
+  }
+  const result = JSON.parse(raw);
+  function logTiming() {
+    const apiMs = apiFinished - apiStarted;
+    const localMs = performance.now() - taskStarted - apiMs;
+    process.stderr.write(`[耗时] API ${(apiMs / 1000).toFixed(3)} 秒，本地处理 ${(localMs / 1000).toFixed(3)} 秒。\n`);
+  }
   const image = result?.data?.[0];
   if (result?.error || image?.error || !image)
     throw new Error('响应缺少最终图片，请核对使用日志。');
-  if (!image.b64_json && image.url) {
+  if (image.url && (effectiveResponseFormat === 'url' || !image.b64_json)) {
     const dimensions = [image.width, image.height];
     const reportedSize = dimensions.every(
       (n) => Number.isSafeInteger(n) && n > 0
@@ -193,6 +242,7 @@ async function main() {
     console.log(
       JSON.stringify({ url: httpsImage(image.url), size: reportedSize })
     );
+    logTiming();
     return;
   }
   if (typeof image.b64_json !== 'string') throw new Error('响应缺少图片数据。');
@@ -204,6 +254,8 @@ async function main() {
     bytes.toString('ascii', bytes.length - 8, bytes.length - 4) !== 'IEND'
   )
     throw new Error('响应中的 PNG 数据不完整。');
+  // Some channels return PNG data even if the request asked for a URL.
+  output ??= path.resolve('generated-image-' + Date.now() + '.png');
   const file = await open(output, 'wx', 0o600);
   try {
     try {
@@ -221,6 +273,7 @@ async function main() {
       size: bytes.readUInt32BE(16) + 'x' + bytes.readUInt32BE(20),
     })
   );
+  logTiming();
 }
 
 main().catch((error) => {

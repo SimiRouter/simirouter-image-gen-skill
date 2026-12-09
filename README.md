@@ -5,10 +5,10 @@
 ## 第一步 · 复制给 AI，安装并配置
 
 ```text
-请安装并启用 SimiRouter 生图 Skill。脚本优先读取 ~/.codex/auth.json 顶层的 OPENAI_API_KEY；只有没有有效值时，才读取 IMAGE_GEN_API_KEY。安装后只做离线检查。以后我说“生图”“编辑图片”或“根据参考图生成新图”时，请默认调用 Skill 自带脚本。注意：Codex Key 必须是 SimiRouter 签发的生图 API Key。
+请安装并启用 SimiRouter 生图 Skill。如果要使用 Codex 中的 Key，先在本机确认它是 SimiRouter 生图 API Key，再执行 Skill 的本机授权命令；否则使用 IMAGE_GEN_API_KEY。安装后只做离线检查。以后我说“生图”“编辑图片”或“根据参考图生成新图”时，请默认调用 Skill 自带脚本。
 ```
 
-脚本先检查 Codex 的 `OPENAI_API_KEY`，只有字段缺失或无效时才回退到 `IMAGE_GEN_API_KEY`。请确保 Codex 中的 Key 是 SimiRouter 签发且密钥分组支持目标模型；如果它属于其他服务，SimiRouter 会拒绝该请求，不会自动改用回退值。密钥仅由本地脚本读取，不会写入源码。[创建密钥](https://api.dwchainless.com/keys) · [查看模型与价格](https://api.dwchainless.com/pricing) · [分系统配置说明](./INSTALL.md)
+已确认的 Codex Key 会优先使用；没有本机确认指纹、Key 被替换或 Codex 不是 API Key 登录时，回退到 `IMAGE_GEN_API_KEY`。本机授权只保存 SHA-256 指纹，不保存密钥，也不联网。[创建密钥](https://api.dwchainless.com/keys) · [查看模型与价格](https://api.dwchainless.com/pricing) · [分系统配置说明](./INSTALL.md)
 
 ## 第二步 · 复制给 AI，生成第一张图
 
@@ -25,8 +25,10 @@
 配置好生图密钥后，在仓库根目录执行以下命令即可生成一张海报。脚本只使用 Node.js 内置模块。
 
 ```bash
-node scripts/image-gen.mjs --prompt "简洁的蓝色科技风产品海报，保留大面积留白" --out ./poster.png
+node scripts/image-gen.mjs --prompt "简洁的蓝色科技风产品海报，保留大面积留白"
 ```
+
+默认返回可直接预览的图片 URL，不写入本地文件。这样可省去传输大段 Base64 和本地保存步骤。需要本地 PNG 时才指定 `--out ./poster.png`。单独设置 `--timeout 600` 可控制 API 等待时间；这个超时不计入返回后的本地处理。
 
 每次请求一张图，默认模型为 `gpt-image-2.6-sunburst`，默认尺寸为 `1024x1024`。如果需要切换模型，可通过 `--model` 指定当前密钥有权限的模型。返回图片数据时，脚本会写入指定的 PNG 路径并保留已有文件。网关只返回链接时，脚本会输出临时图片 URL。更多调用示例见[技能说明](./SKILL.md)。
 
