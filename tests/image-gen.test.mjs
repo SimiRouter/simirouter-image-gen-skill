@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdtempSync,
+  mkdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -32,7 +33,7 @@ function fixture(t, mock) {
     spawnSync(process.execPath, ['--import', preload, cli, ...args], {
       cwd: dir,
       encoding: 'utf8',
-      env: { IMAGE_GEN_API_KEY: key },
+      env: { HOME: dir, USERPROFILE: dir, IMAGE_GEN_API_KEY: key },
     });
   return { dir, run };
 }
@@ -174,4 +175,73 @@ test('rejects conflicting or unknown options before any request', (t) => {
     const res = run(['--prompt', 'test', ...args]);
     assert.equal(res.status, 1, String(args));
   }
+});
+
+test('confirmed Codex key wins over the environment until it changes', (t) => {
+  const {dir, run} = fixture(t, `
+    const { prompt } = JSON.parse(init.body);
+    const expected = prompt === 'fallback' ? 'offline-test-key' :
+      prompt === 'updated'
+        ? JSON.parse((await import('node:fs')).readFileSync(process.env.HOME + '/.codex/auth.json', 'utf8')).OPENAI_API_KEY
+        : 'fixture-router-key';
+    assert.equal(init.headers.Authorization, 'Bearer ' + expected);
+    return Response.json({data:[{url:'https://example.com/result.png'}]});`);
+  const folder = path.join(dir, '.codex');
+  mkdirSync(folder);
+  const auth = path.join(folder, 'auth.json');
+  const writeKey = (key) => writeFileSync(auth, JSON.stringify({OPENAI_API_KEY:key}));
+  writeKey('fixture-router-key');
+  const first = run(['--prompt','codex']);
+  assert.equal(first.status, 0, first.stderr);
+  assert.doesNotMatch(first.stdout + first.stderr, /fixture-router-key/);
+  assert.equal(run(['--check'], '').status, 0);
+  writeFileSync(auth, JSON.stringify({auth_mode:'chatgpt', OPENAI_API_KEY:'private-fixture'}));
+  assert.equal(run(['--prompt','fallback']).status, 0);
+  writeKey('fixture-key-for-another-provider');
+  assert.equal(run(['--prompt','updated']).status, 0);
+});
+
+test('OAuth sessions, empty fields, placeholders and malformed JSON use the environment', (t) => {
+  const {dir, run} = fixture(t, `
+    assert.equal(init.headers.Authorization, 'Bearer offline-test-key');
+    return Response.json({data:[{url:'https://example.com/result.png'}]});`);
+  const folder = path.join(dir, '.codex');
+  mkdirSync(folder);
+  const auth = path.join(folder, 'auth.json');
+  for (const config of [
+    {tokens:{access_token:'private-fixture'}}, {OPENAI_API_KEY:null}, {OPENAI_API_KEY:' '},
+    {OPENAI_API_KEY:'sk-XXXXX'}, {OPENAI_API_KEY:42}, {OPENAI_API_KEY:'x\ny'},
+    {auth_mode:'chatgpt', OPENAI_API_KEY:'private-fixture'},
+    'malformed',
+  ]) {
+    writeFileSync(auth, config === 'malformed' ? '{"private-fixture":' : JSON.stringify(config));
+    const req = run(['--prompt','fallback']);
+    assert.equal(req.status, 0, req.stderr);
+    assert.doesNotMatch(req.stdout + req.stderr, /private-fixture/);
+  }
+});
+
+test('offline check reports Codex key source without showing the key', (t) => {
+  const {dir, run} = fixture(t, 'process.abort()');
+  const folder = path.join(dir, '.codex');
+  mkdirSync(folder);
+  writeFileSync(path.join(folder, 'auth.json'), JSON.stringify({OPENAI_API_KEY:'fixture-router-key'}));
+  const res = run(['--check'], '');
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /Codex auth\.json/);
+  assert.doesNotMatch(res.stdout + res.stderr, /fixture-router-key/);
+});
+
+test('CODEX_HOME selects a non-default Codex config directory', (t) => {
+  const {dir, run} = fixture(t, `
+    assert.equal(init.headers.Authorization, 'Bearer fixture-router-key');
+    return Response.json({data:[{url:'https://example.com/result.png'}]});`);
+  const customHome = path.join(dir, 'custom-codex-home');
+  mkdirSync(customHome);
+  writeFileSync(path.join(customHome, 'auth.json'), JSON.stringify({OPENAI_API_KEY:'fixture-router-key'}));
+  const invoke = (...args) => spawnSync(process.execPath, ['--import', path.join(dir, 'mock.mjs'), cli, ...args], {
+    cwd: dir, encoding: 'utf8', env: {HOME:dir, USERPROFILE:dir, CODEX_HOME:customHome, IMAGE_GEN_API_KEY:'offline-test-key'},
+  });
+  const res = invoke('--prompt', 'codex');
+  assert.equal(res.status, 0, res.stderr);
 });

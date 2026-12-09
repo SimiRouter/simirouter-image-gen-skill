@@ -1,10 +1,50 @@
 #!/usr/bin/env node
+import { homedir } from 'node:os';
 import { lstat, open, readFile, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 const gateway = 'https://api.dwchainless.com/v1/images/';
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function usableKey(value) {
+  const key = typeof value === 'string' ? value.trim() : '';
+  if (/^[\x21-\x7e]+$/.test(key) && !/^(sk-x+|PASTE_API_KEY_HERE)$/i.test(key)) return key;
+}
+
+async function localText(file) {
+  try {
+    return await readFile(file, 'utf8');
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'EISDIR'].includes(error.code)) return '';
+    throw error;
+  }
+}
+
+async function codexKey() {
+  const folder = process.env.CODEX_HOME || path.join(homedir(), '.codex');
+  if (!path.isAbsolute(folder)) throw new Error('CODEX_HOME 须为绝对路径。');
+  const raw = await localText(path.join(folder, 'auth.json'));
+  if (!raw) return;
+  let auth;
+  try {
+    auth = JSON.parse(raw);
+  } catch (error) {
+    if (error instanceof SyntaxError) return;
+    throw error;
+  }
+  // A ChatGPT session can coexist with a stale API-key field.
+  if (auth?.auth_mode != null && auth.auth_mode !== 'apikey') return;
+  return usableKey(auth?.OPENAI_API_KEY);
+}
+
+async function resolveApiKey() {
+  const codex = await codexKey();
+  if (codex) return { key: codex, source: 'Codex auth.json' };
+  const fallback = usableKey(process.env.IMAGE_GEN_API_KEY);
+  if (fallback) return { key: fallback, source: 'IMAGE_GEN_API_KEY' };
+  throw new Error('未找到可用的 SimiRouter 密钥。请在 ~/.codex/auth.json 设置 OPENAI_API_KEY，或配置 IMAGE_GEN_API_KEY。');
+}
 
 function httpsImage(value) {
   const url = new URL(value);
@@ -45,18 +85,9 @@ async function main() {
       out: { type: 'string' },
     },
   });
-  const key = process.env.IMAGE_GEN_API_KEY?.trim();
-  if (
-    !key ||
-    !/^[\x21-\x7e]+$/.test(key) ||
-    /^(sk-x+|PASTE_API_KEY_HERE)$/i.test(key)
-  ) {
-    throw new Error(
-      '请在本机配置 IMAGE_GEN_API_KEY。密钥入口 https://api.dwchainless.com/keys'
-    );
-  }
+  const credentials = await resolveApiKey();
   if (values.check) {
-    console.log('离线检查通过：已读取 IMAGE_GEN_API_KEY。');
+    console.log(`离线检查通过，凭据来源为 ${credentials.source}。`);
     return;
   }
   const editing = values.image.length > 0;
@@ -135,7 +166,7 @@ async function main() {
     redirect: 'error',
     signal: AbortSignal.timeout(600_000),
     headers: {
-      Authorization: 'Bearer ' + key,
+      Authorization: 'Bearer ' + credentials.key,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),

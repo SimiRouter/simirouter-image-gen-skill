@@ -5,10 +5,10 @@
 ## 第一步 · 复制给 AI，安装并配置
 
 ```text
-请从 https://github.com/SimiRouter/simirouter-image-gen-skill 安装并启用 SimiRouter 生图 skill。按仓库里的 INSTALL.md 操作，把 SKILL.md 和自带脚本一起安装到当前客户端的 simirouter-image-gen 技能目录。请引导我在本机安全设置生图密钥 IMAGE_GEN_API_KEY，密钥由我自己输入。安装后运行离线检查。以后我说“生图”“编辑图片”或“根据参考图生成新图”时，请默认使用这个 skill。
+请从 https://github.com/SimiRouter/simirouter-image-gen-skill 安装并启用 SimiRouter 生图 Skill。按仓库里的 INSTALL.md 操作。脚本优先读取 ~/.codex/auth.json 里的 OPENAI_API_KEY，然后回退到 IMAGE_GEN_API_KEY。如果要复用 Codex Key，请先问我是否确认它是 SimiRouter 签发并可用于生图；我确认后再读取。没有确认时不要读取这把 Key，改用 IMAGE_GEN_API_KEY。安装后运行离线检查。
 ```
 
-在 SimiRouter 创建生图专用密钥，并确认密钥分组支持要使用的图片模型。密钥只需设置在运行脚本的客户端环境中。离线检查只检查本地配置，真正生成或编辑图片时才会使用额度。[创建密钥](https://api.dwchainless.com/keys) · [查看模型与价格](https://api.dwchainless.com/pricing) · [分系统配置说明](./INSTALL.md)
+已确认是 SimiRouter 签发的 Codex Key 时，Skill 会优先使用它；Codex Key 不存在或不是 API Key 登录时，会回退到 `IMAGE_GEN_API_KEY`。密钥由脚本在本机读取，不会写入源码。请确认密钥分组支持目标图片模型。[创建密钥](https://api.dwchainless.com/keys) · [查看模型与价格](https://api.dwchainless.com/pricing) · [分系统配置说明](./INSTALL.md)
 
 ## 第二步 · 复制给 AI，生成第一张图
 
@@ -22,7 +22,7 @@
 
 ## 直接运行脚本
 
-配置好 `IMAGE_GEN_API_KEY` 后，在仓库根目录执行以下命令即可生成一张海报。脚本只使用 Node.js 内置模块。
+配置好生图密钥后，在仓库根目录执行以下命令即可生成一张海报。脚本只使用 Node.js 内置模块。
 
 ```bash
 node scripts/image-gen.mjs --prompt "简洁的蓝色科技风产品海报，保留大面积留白" --out ./poster.png

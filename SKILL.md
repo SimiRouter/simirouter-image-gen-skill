@@ -15,7 +15,7 @@ node scripts/image-gen.mjs --image ./product.png --image ./scene.jpg --prompt "�
 
 - 有参考图就走编辑接口。`--image` 可重复使用，支持本地 PNG、JPEG、WebP 或可供网关读取的 HTTPS 图片地址。只有参考图时，脚本默认生成保留主体与构图的变体。
 - 每次请求一张 PNG，默认尺寸为 `1024x1024`。用 `--size` 指定支持的尺寸。按用户选择用 `--model` 指定模型，其次读取 `IMAGE_GEN_MODEL`，默认 `gpt-image-2.6-sunburst`。模型和编辑权限以当前密钥所属分组为准。
-- 仅通过 `IMAGE_GEN_API_KEY` 读取生图密钥。缺少时按[安装说明](./INSTALL.md)引导用户在本机设置。脚本固定向 SimiRouter 发送请求。
+- 密钥优先读取 `$CODEX_HOME/auth.json`（未设置时为 `~/.codex/auth.json`）中的 `OPENAI_API_KEY`；仅当没有有效的 API Key 时，才回退到 `IMAGE_GEN_API_KEY`。Codex Key 可能属于其他服务，首次安装时按[安装说明](./INSTALL.md)先让用户确认来源；未确认时跳过 Codex Key，直接引导使用环境变量。脚本只在本机读值，不修改配置、不显示 Key。使用 `--check` 查看凭据来源。
 - 成功时展示 JSON 中的本地文件 `path` 或临时图片链接 `url`。只有收到最终图片才能报告成功。请求超时或中断后，应先核对 SimiRouter 使用日志，再决定是否重发，避免重复计费。
 
 ## 指定像素、比例和返回方式
