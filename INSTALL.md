@@ -4,7 +4,7 @@
 
 把技能包和这段话一起发给能安装技能、执行本地脚本的 AI 助手。
 
-> 请安装并启用附件里的 SimiRouter 生图 Skill。脚本优先读取 Codex 的 `~/.codex/auth.json` 中的 `OPENAI_API_KEY`，再回退到 `IMAGE_GEN_API_KEY`。如果要读取 Codex Key，请先问我是否确认它是 SimiRouter 签发并可用于生图；只有我确认后才能使用。若我没确认，不要读取或发送 Codex Key，改用 `IMAGE_GEN_API_KEY`。安装后运行离线检查。以后我说“生图”“编辑图片”或“根据参考图生成新图”时，默认调用它自带的脚本。
+> 请安装并启用附件里的 SimiRouter 生图 Skill。脚本优先读取 `~/.codex/auth.json` 顶层的 `OPENAI_API_KEY`；只有没有有效值时，才读取 `IMAGE_GEN_API_KEY`。安装后运行离线检查。以后我说“生图”“编辑图片”或“根据参考图生成新图”时，默认调用它自带的脚本。
 
 ## 安装文件
 
@@ -19,7 +19,7 @@
 
 脚本默认优先读取 `~/.codex/auth.json` 顶层的 `OPENAI_API_KEY`。如果 Codex 采用自定义目录，则读取 `$CODEX_HOME/auth.json`。没有有效的 API Key，或 Codex 正在使用 ChatGPT 登录时，才回退到 `IMAGE_GEN_API_KEY`。
 
-**安全提示：** `auth.json` 可能包含其他服务的 Key。字段名不会显示 Key 是由谁签发的，所以安装提示词会要求用户先确认来源。确认之后，脚本每次在本机读取，不会修改该文件，也不会把 Key 打印出来。若 Key 被替换，脚本会使用文件里的当前值；请确保替换后的仍是 SimiRouter Key。
+**使用前确认：** `auth.json` 里的 `OPENAI_API_KEY` 必须是 SimiRouter Key。脚本按用户要求优先读取该值并发送给 SimiRouter；字段名无法识别签发方。如果其中是其他服务的 Key，SimiRouter 会拒绝请求，且不会回退到 `IMAGE_GEN_API_KEY`。脚本只读取认证文件，不修改文件，也不会输出 Key。
 
 ### 使用环境变量回退
 

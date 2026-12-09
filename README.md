@@ -5,10 +5,10 @@
 ## 第一步 · 复制给 AI，安装并配置
 
 ```text
-请从 https://github.com/SimiRouter/simirouter-image-gen-skill 安装并启用 SimiRouter 生图 Skill。按仓库里的 INSTALL.md 操作。脚本优先读取 ~/.codex/auth.json 里的 OPENAI_API_KEY，然后回退到 IMAGE_GEN_API_KEY。如果要复用 Codex Key，请先问我是否确认它是 SimiRouter 签发并可用于生图；我确认后再读取。没有确认时不要读取这把 Key，改用 IMAGE_GEN_API_KEY。安装后运行离线检查。
+请安装并启用 SimiRouter 生图 Skill。脚本优先读取 ~/.codex/auth.json 顶层的 OPENAI_API_KEY；只有没有有效值时，才读取 IMAGE_GEN_API_KEY。安装后只做离线检查。以后我说“生图”“编辑图片”或“根据参考图生成新图”时，请默认调用 Skill 自带脚本。注意：Codex Key 必须是 SimiRouter 签发的生图 API Key。
 ```
 
-已确认是 SimiRouter 签发的 Codex Key 时，Skill 会优先使用它；Codex Key 不存在或不是 API Key 登录时，会回退到 `IMAGE_GEN_API_KEY`。密钥由脚本在本机读取，不会写入源码。请确认密钥分组支持目标图片模型。[创建密钥](https://api.dwchainless.com/keys) · [查看模型与价格](https://api.dwchainless.com/pricing) · [分系统配置说明](./INSTALL.md)
+脚本先检查 Codex 的 `OPENAI_API_KEY`，只有字段缺失或无效时才回退到 `IMAGE_GEN_API_KEY`。请确保 Codex 中的 Key 是 SimiRouter 签发且密钥分组支持目标模型；如果它属于其他服务，SimiRouter 会拒绝该请求，不会自动改用回退值。密钥仅由本地脚本读取，不会写入源码。[创建密钥](https://api.dwchainless.com/keys) · [查看模型与价格](https://api.dwchainless.com/pricing) · [分系统配置说明](./INSTALL.md)
 
 ## 第二步 · 复制给 AI，生成第一张图
 
