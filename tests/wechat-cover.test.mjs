@@ -261,6 +261,87 @@ test('a theme alone is enough and --out names the combined image', (t) => {
   readPng(dir, 'tea.png', 2920, 872);
 });
 
+const articleTitle = '春茶上市！今年第一杯，怎么选？';
+
+test('an article title alone generates both covers with a text-free wide cover', (t) => {
+  const { run } = fixture(t, [wideResponse, squareResponse]);
+  const res = run(['--article-title', articleTitle], './article', '');
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.requests.length, 2);
+  const [wide, square] = res.requests;
+  assert.ok(wide.body.prompt.includes(articleTitle), wide.body.prompt);
+  assert.match(wide.body.prompt, /无文字/);
+  assert.ok(square.body.prompt.includes(articleTitle), square.body.prompt);
+});
+
+test('square text stays on the square while the wide cover defaults to visual mode', (t) => {
+  const { run } = fixture(t, [wideResponse, squareResponse]);
+  const squareText = '一盏新绿';
+  const res = run(['--article-title', articleTitle, '--square-text', squareText]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.requests.length, 2);
+  const [wide, square] = res.requests;
+  assert.ok(!wide.body.prompt.includes(squareText), wide.body.prompt);
+  assert.match(wide.body.prompt, /无文字/);
+  assert.ok(square.body.prompt.includes(squareText), square.body.prompt);
+});
+
+test('full wide mode preserves the original article title and its punctuation', (t) => {
+  const { run } = fixture(t, [wideResponse, squareResponse]);
+  const res = run(['--article-title', articleTitle, '--wide-mode', 'full']);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.requests.length, 2);
+  const { prompt } = res.requests[0].body;
+  assert.ok(prompt.includes('本图只写') && prompt.includes(articleTitle), prompt);
+  assert.doesNotMatch(prompt, /无文字/);
+  assert.match(res.requests[1].body.prompt, /无文字/);
+});
+
+test('short mode asks for a brief headline only on the wide cover when no copy is supplied', (t) => {
+  const { run } = fixture(t, [wideResponse, squareResponse]);
+  const res = run(['--article-title', articleTitle, '--wide-mode', 'short']);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.requests[0].body.prompt, /提炼.*4～8 字/);
+  assert.doesNotMatch(res.requests[1].body.prompt, /提炼/);
+});
+
+test('short wide mode takes independent text and reuses the square without a request', (t) => {
+  const { dir, run } = fixture(t, [{ ...wideResponse, url: gateway + 'edits' }]);
+  const originalSquare = Buffer.from(squareResponse.png, 'base64');
+  writeFileSync(path.join(dir, 'square.png'), originalSquare);
+  const wideText = '春日尝鲜';
+  const res = run([
+    '--article-title', articleTitle, '--wide-mode', 'short', '--wide-text', wideText,
+    '--reuse-square', 'square.png',
+  ]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.requests.length, 1);
+  const [wide] = res.requests;
+  assertRequest(wide, 'edits', '2048x880', wideText, squarePrompt);
+  assert.doesNotMatch(wide.body.prompt, /无文字/);
+  assert.deepEqual(referenceBytes(wide), originalSquare);
+  assert.deepEqual(readFileSync(path.join(dir, 'pair', filenames[1])), originalSquare);
+});
+
+test('invalid cover text options fail before any request', (t) => {
+  const { run } = fixture(t);
+  for (const [args, invalidOptions] of [
+    [['--wide-mode', 'long'], ['--wide-mode']],
+    [['--wide-mode', 'full'], ['--article-title']],
+    [['--wide-mode', 'full', '--article-title', articleTitle, '--wide-text', '新茶'], ['--article-title', '--wide-text']],
+    [['--square-text', '  '], ['--square-text']],
+    [['--wide-mode', 'visual', '--wide-text', '春日尝鲜'], ['--wide-mode', '--wide-text']],
+    [['--reuse-wide', 'wide.png', '--wide-text', '春日尝鲜'], ['--reuse-wide', '--wide-text']],
+    [['--reuse-square', 'square.png', '--square-text', '一盏新绿'], ['--reuse-square', '--square-text']],
+  ]) {
+    const res = run(['--prompt', '春茶上市', ...args]);
+    assert.equal(res.status, 1, res.stderr);
+    for (const option of invalidOptions) assert.ok(res.stderr.includes(option), res.stderr);
+    assert.deepEqual(res.requests, []);
+    assert.deepEqual(res.downloads, []);
+  }
+});
+
 for (const [tier, wideWidth, wideHeight, squareWidth] of [
   ['1k', 1024, 448, 1024],
   ['4k', 3840, 1648, 2160],

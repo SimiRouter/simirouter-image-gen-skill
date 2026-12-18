@@ -19,19 +19,67 @@ function coverPanels(resolution) {
   };
 }
 
-function brief(values, side, hasStyleImage, panels) {
+function coverText(values) {
+  for (const key of ['article-title', 'wide-text', 'square-text', 'reuse-wide', 'reuse-square']) {
+    if (values[key] !== undefined && !values[key].trim())
+      throw new Error('--' + key + ' 不能为空。');
+  }
+  for (const side of ['wide', 'square']) {
+    if (!values['reuse-' + side]) continue;
+    const conflicts = [side + '-prompt', side + '-text'];
+    if (side === 'wide') conflicts.push('wide-mode');
+    for (const key of conflicts) {
+      if (values[key] !== undefined)
+        throw new Error('--reuse-' + side + ' 不能与 --' + key + ' 同时使用。');
+    }
+  }
+  const article = values['article-title']?.trim();
+  const mode = values['wide-mode']?.trim().toLowerCase();
+  const wide = values['wide-text']?.trim();
+  if (mode !== undefined && !['visual', 'short', 'full'].includes(mode))
+    throw new Error('--wide-mode 可选 visual、short 或 full。');
+  if (mode === 'visual' && wide)
+    throw new Error('--wide-mode visual 不能与 --wide-text 同时使用。');
+  if (mode === 'full' && !article && !wide)
+    throw new Error('完整标题需要 --article-title 或 --wide-text。');
+  if (mode === 'full' && article && wide && article !== wide)
+    throw new Error('--wide-mode full 下 --wide-text 须与 --article-title 一致。');
+  return {
+    article, mode,
+    wide: wide ?? (mode === 'full' ? article : undefined),
+    square: values['square-text']?.trim(),
+  };
+}
+
+function lettering(side, text, description) {
+  if (text[side])
+    return '本图只写以下文字，保留原字和标点，可按构图分行，不加引号或其他文字：' + text[side];
+  if (side === 'wide' && text.mode === 'short')
+    return '根据文章主题提炼一个 4～8 字的简体中文短标题，只排这个短标题，不加其他文字。';
+  // Older calls may specify exact lettering inside the per-panel description.
+  if (description && !(side === 'wide' && text.mode === 'visual'))
+    return '本图默认无文字。仅当本图的独立要求明确指定上字时，逐字照写，不自行添加标题。';
+  return side === 'wide'
+    ? '宽图采用无文字构图，用主体、动作与环境铺满画面，不预留标题区，不添加任何文字。'
+    : '方图采用无文字构图，不添加任何文字。';
+}
+
+function brief(values, side, hasStyleImage, panels, text) {
   const panel = panels[side];
   const description = values[side + '-prompt']?.trim();
   const theme = values.prompt?.trim();
-  if (!description && !theme) throw new Error('请提供 --' + side + '-prompt 或共同主题 --prompt。');
+  if (!description && !theme && !text.article && !text[side])
+    throw new Error('请提供 --' + side + '-prompt、共同主题 --prompt 或文章标题 --article-title。');
   return [
     '创作一张微信公众号' + panel.label + '，' + panel.layout + '。只画一幅完整画面，不拼图、无分隔线，主体和文字留出边缘安全区。',
+    text.article && text.article !== text[side] && '文章标题仅供理解主题，不直接排印：' + text.article,
     theme && '共同主题与要求：' + theme,
     values.style?.trim() && '统一视觉风格：' + values.style.trim(),
     hasStyleImage && '第一张参考图是同系列已完成的封面。严格匹配其色板、光线、材质、笔触、字体气质和渲染方式。' +
       '按本图要求独立构图，不照搬参考图的文字、排版或未要求的主体。若有其他参考图，按其原顺序使用。',
-    description && '本图的独立要求（主体、布局、文字和禁用项均以此为准）：' + description,
-    '只呈现用户为本图明确指定的文字，逐字保留。未要求文字时不要添加标题、标签、签名或水印。',
+    description && '本图的独立要求（主体、布局和禁用项）：' + description,
+    lettering(side, text, description),
+    '不添加签名、水印或额外标签。',
   ].filter(Boolean).join('\n');
 }
 
@@ -132,12 +180,12 @@ export async function wechatCover(values, generate) {
   const panels = coverPanels(values.resolution?.trim().toLowerCase() ?? '2k');
   if (values['reuse-wide'] && values['reuse-square'])
     throw new Error('只需指定一张要保留的封面。');
+  const text = coverText(values);
   const order = values['reuse-square'] ? ['square', 'wide'] : ['wide', 'square'];
   const prompts = {};
   for (const side of order) {
-    if (!values['reuse-' + side]) prompts[side] = brief(values, side, side === order[1], panels);
-    else if (values[side + '-prompt'] !== undefined)
-      throw new Error('不能同时复用并重新描述同一张封面。');
+    if (!values['reuse-' + side])
+      prompts[side] = brief(values, side, side === order[1], panels, text);
   }
   const paths = await outputPaths(values);
   const images = {};

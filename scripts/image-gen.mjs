@@ -128,6 +128,11 @@ async function reference(value) {
   return 'data:' + mime + ';base64,' + bytes.toString('base64');
 }
 
+const coverOptions = [
+  'style', 'article-title', 'wide-mode', 'wide-text', 'square-text',
+  'wide-prompt', 'square-prompt', 'reuse-wide', 'reuse-square', 'out-dir',
+];
+
 async function main() {
   const taskStarted = performance.now();
   const { values } = parseArgs({
@@ -139,12 +144,7 @@ async function main() {
       model: { type: 'string' },
       size: { type: 'string' },
       resolution: { type: 'string' },
-      style: { type: 'string' },
-      'wide-prompt': { type: 'string' },
-      'square-prompt': { type: 'string' },
-      'reuse-wide': { type: 'string' },
-      'reuse-square': { type: 'string' },
-      'out-dir': { type: 'string' },
+      ...Object.fromEntries(coverOptions.map(key => [key, { type: 'string' }])),
       quality: { type: 'string' },
       'response-format': { type: 'string' },
       out: { type: 'string' },
@@ -211,8 +211,7 @@ async function main() {
     console.log(JSON.stringify(result));
     return;
   }
-  if (['style', 'wide-prompt', 'square-prompt', 'reuse-wide', 'reuse-square', 'out-dir']
-    .some(key => values[key] !== undefined))
+  if (coverOptions.some(key => values[key] !== undefined))
     throw new Error('公众号双封面参数须配合 --size wechat 使用。');
   const prompt = values.prompt?.trim() ||
     (values.image.length ? '根据参考图生成一张新图，保留主体和主要构图。' : '');

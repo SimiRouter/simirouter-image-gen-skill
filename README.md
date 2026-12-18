@@ -34,6 +34,20 @@
 
 想单独做一张横图也可以说“只做一张公众号头图，画清晨的茶园”。这样只会生成一张，默认宽 2048 像素。
 
+### 宽图要不要加字
+
+**只给文章标题时，宽图默认不加字。** Skill 会根据文章主题设计画面。方图上的字可以单独指定，没要求就不加。
+
+> 生成公众号双封面，文章叫《今年的第一杯春茶，怎么选？》。宽图画晨雾中的采茶人，方图只写「春茶上市」。两张都用青绿色水彩。
+
+| 宽图模式 | 直接这样说 | 宽图效果 |
+| --- | --- | --- |
+| 纯视觉（默认） | 宽图画晨雾中的采茶人 | 整幅画面无字 |
+| 精简标题 | 宽图帮我提炼几个字 | 提炼 4～8 个字，例如「春茶怎么选」 |
+| 完整标题 | 宽图放完整文章标题 | 保留「今年的第一杯春茶，怎么选？」和原标点 |
+
+也可以直接说“宽图只写「春日第一杯」”。切换宽图模式时说一句“方图不动”，就能复用已有方图。
+
 ### 实例 · 春茶上市
 
 想让两张图画不同的内容，可以像下面这样说。把主题、标题和画面换成自己的就能用。
@@ -85,10 +99,16 @@
 node scripts/image-gen.mjs --size wechat --prompt "春茶上市" --out-dir ./spring
 ```
 
-要分别控制两张图，用 `--style` 写共同画风，`--wide-prompt` 和 `--square-prompt` 分别写两边的要求。下面的简版命令可直接在 PowerShell 或 Bash 运行。
+文章原题传给 `--article-title`，方图文字传给 `--square-text`。默认宽图不加字，也可以显式传 `--wide-mode visual`。选 `--wide-mode short` 时可用 `--wide-text` 指定短标题，省略时由生图模型提炼。选 `--wide-mode full` 时使用文章原题。
 
 ```bash
-node scripts/image-gen.mjs --size wechat --style "青绿色水彩，暖金晨光" --wide-prompt "晨雾中的山间茶园，左上角只写「春茶上市」" --square-prompt "白瓷茶杯特写，居中，无文字" --out-dir ./tea
+node scripts/image-gen.mjs --size wechat --article-title "今年的第一杯春茶，怎么选？" --wide-prompt "晨雾中的采茶人" --square-text "春茶上市" --style "青绿色水彩" --out-dir ./spring-article
+```
+
+用 `--style` 写共同画风，`--wide-prompt` 和 `--square-prompt` 分别写两边的要求。下面的简版命令可直接在 PowerShell 或 Bash 运行。
+
+```bash
+node scripts/image-gen.mjs --size wechat --style "青绿色水彩，暖金晨光" --wide-text "春茶上市" --wide-prompt "晨雾中的山间茶园，标题置于左上角" --square-prompt "白瓷茶杯特写，居中，无文字" --out-dir ./tea
 ```
 
 下面沿用实测图的完整提示词，按新版默认的 2K 和高画质生成。它与上一条简版命令任选其一，多行命令适用于 Bash。
