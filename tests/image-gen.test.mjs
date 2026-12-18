@@ -262,6 +262,37 @@ test('normalizes pixel separators and sends no resolution for pixels or auto', (
   }
 });
 
+test('style and font guide ordinary images and edits via the prompt only', (t) => {
+  const { run } = fixture(t, `
+    const body = JSON.parse(init.body);
+    assert.match(body.prompt, /老北京街巷/);
+    assert.match(body.prompt, /灰砖/);
+    assert.match(body.prompt, /修长/);
+    assert.equal(body.style, undefined);
+    assert.equal(body.font, undefined);
+    return Response.json({data:[{b64_json:'${png}'}]});
+  `);
+  for (const inputs of [[], ['--image', 'https://example.com/ref.png']]) {
+    const res = run(['--prompt', '画一张题为「槐花开了」的海报', '--style', '京范儿', '--font', '杂志标题', ...inputs]);
+    assert.equal(res.status, 0, res.stderr);
+  }
+});
+
+test('style list works offline without any key and presets support free text', async (t) => {
+  const { run } = fixture(t, 'process.abort()');
+  const res = run(['--list-styles'], '');
+  assert.equal(res.status, 0, res.stderr);
+  const { styles, fonts } = JSON.parse(res.stdout);
+  const { visualStyle, typography } = await import('../scripts/styles.mjs');
+  for (const name of ['京范儿', '京野范儿', '文艺范儿', '水墨风', '简笔画'])
+    assert.ok(visualStyle(name).includes(styles[name]));
+  for (const [name, description] of Object.entries(fonts))
+    assert.equal(typography(name), description);
+  assert.match(visualStyle('京野范儿 + 水墨风 + 少量朱红'), /燕山.*宣纸.*少量朱红/);
+  assert.equal(visualStyle('胶片+水彩'), '胶片+水彩');
+  assert.equal(typography('略带倾斜的铅笔字'), '略带倾斜的铅笔字');
+});
+
 test('ratio and tier defaults apply to generation and editing', (t) => {
   const { run } = fixture(t, `
     const { prompt, size, resolution } = JSON.parse(init.body);

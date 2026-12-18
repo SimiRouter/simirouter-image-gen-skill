@@ -284,6 +284,20 @@ test('square text stays on the square while the wide cover defaults to visual mo
   assert.ok(!wide.body.prompt.includes(squareText), wide.body.prompt);
   assert.match(wide.body.prompt, /无文字/);
   assert.ok(square.body.prompt.includes(squareText), square.body.prompt);
+  assert.match(square.body.prompt, /杂志标题.*\n.*错落/);
+  assert.doesNotMatch(wide.body.prompt, /标题设计/);
+});
+
+test('both covers share the style, but only a lettered cover gets the selected font', (t) => {
+  const { run } = fixture(t, [wideResponse, squareResponse]);
+  const res = run(['--article-title', articleTitle, '--wide-mode', 'visual',
+    '--square-text', '一盏新绿', '--font', '灵动手写'], './style', '京野范儿+水墨风');
+  assert.equal(res.status, 0, res.stderr);
+  const [wide, square] = res.requests;
+  for (const { body } of res.requests) assert.match(body.prompt, /燕山.*宣纸/);
+  assert.doesNotMatch(wide.body.prompt, /灵动手写/);
+  assert.match(square.body.prompt, /灵动手写/);
+  assert.doesNotMatch(square.body.prompt, /杂志标题/);
 });
 
 test('full wide mode preserves the original article title and its punctuation', (t) => {

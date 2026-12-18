@@ -6,6 +6,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { decodePng, maxPngBytes, pngSignature, savePng } from './png.mjs';
+import { listStyles, styledPrompt } from './styles.mjs';
 import { parse as parseToml } from './vendor/smol-toml.cjs';
 
 const gateway = 'https://api.dwchainless.com/v1/images/';
@@ -129,7 +130,7 @@ async function reference(value) {
 }
 
 const coverOptions = [
-  'style', 'article-title', 'wide-mode', 'wide-text', 'square-text',
+  'article-title', 'wide-mode', 'wide-text', 'square-text',
   'wide-prompt', 'square-prompt', 'reuse-wide', 'reuse-square', 'out-dir',
 ];
 
@@ -138,6 +139,9 @@ async function main() {
   const { values } = parseArgs({
     options: {
       check: { type: 'boolean' },
+      'list-styles': { type: 'boolean' },
+      style: { type: 'string' },
+      font: { type: 'string' },
       'confirm-codex-key': { type: 'boolean' },
       prompt: { type: 'string' },
       image: { type: 'string', multiple: true, default: [] },
@@ -151,6 +155,10 @@ async function main() {
       timeout: { type: 'string', default: '600' },
     },
   });
+  if (values['list-styles']) {
+    console.log(JSON.stringify(listStyles(), null, 2));
+    return;
+  }
   if (!path.isAbsolute(codexHome)) throw new Error('CODEX_HOME 须为绝对路径。');
   if (values['confirm-codex-key']) {
     const key = await codexKey();
@@ -230,7 +238,7 @@ async function main() {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  const body = { ...settings, prompt, ...dimensions };
+  const body = { ...settings, prompt: styledPrompt(prompt, values), ...dimensions };
   if (values.image.length) {
     body.images = [];
     for (const image of values.image)

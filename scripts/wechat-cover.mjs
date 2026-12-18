@@ -2,6 +2,7 @@ import { access, constants, lstat, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PNG } from './vendor/pngjs.cjs';
 import { decodePng, savePng } from './png.mjs';
+import { typography, visualStyle } from './styles.mjs';
 
 // Request multiples of 16, then trim the wide cover to approximately 2.35:1.
 function coverPanels(resolution) {
@@ -64,21 +65,34 @@ function lettering(side, text, description) {
     : '方图采用无文字构图，不添加任何文字。';
 }
 
+function titleDesign(side, text, font) {
+  const short = side === 'wide' && text.mode === 'short';
+  if (!text[side] && !short) return '';
+  const four = side === 'square' && /^\p{Script=Han}{4}$/u.test(text.square);
+  return [
+    '标题设计（以用户明确的字体和布局要求为先）：' + (typography(font) || typography('杂志标题')),
+    four && '四字按词义分组，保持自然阅读顺序。未指定布局时，让关键词稍大，另一组轻一些，行首自然错落，' +
+      '用留白平衡画面，避免四个等大的字挤成方格。保持缩略图清晰可读。',
+  ].filter(Boolean).join('\n');
+}
+
 function brief(values, side, hasStyleImage, panels, text) {
   const panel = panels[side];
   const description = values[side + '-prompt']?.trim();
   const theme = values.prompt?.trim();
+  const style = visualStyle(values.style);
   if (!description && !theme && !text.article && !text[side])
     throw new Error('请提供 --' + side + '-prompt、共同主题 --prompt 或文章标题 --article-title。');
   return [
     '创作一张微信公众号' + panel.label + '，' + panel.layout + '。只画一幅完整画面，不拼图、无分隔线，主体和文字留出边缘安全区。',
     text.article && text.article !== text[side] && '文章标题仅供理解主题，不直接排印：' + text.article,
     theme && '共同主题与要求：' + theme,
-    values.style?.trim() && '统一视觉风格：' + values.style.trim(),
-    hasStyleImage && '第一张参考图是同系列已完成的封面。严格匹配其色板、光线、材质、笔触、字体气质和渲染方式。' +
+    style && '统一视觉风格：' + style,
+    hasStyleImage && '第一张参考图是同系列已完成的封面。严格匹配其色板、光线、材质、笔触和渲染方式。' +
       '按本图要求独立构图，不照搬参考图的文字、排版或未要求的主体。若有其他参考图，按其原顺序使用。',
     description && '本图的独立要求（主体、布局和禁用项）：' + description,
     lettering(side, text, description),
+    titleDesign(side, text, values.font),
     '不添加签名、水印或额外标签。',
   ].filter(Boolean).join('\n');
 }
