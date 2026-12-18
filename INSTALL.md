@@ -1,57 +1,47 @@
 # 安装 SimiRouter 生图 Skill
 
-## 第一次使用
-
-把技能包和这段话一起发给能安装技能、执行本地脚本的 AI 助手。
-
-> 请安装并启用附件里的 SimiRouter 生图 Skill。脚本优先读取 `~/.codex/auth.json` 顶层的 `OPENAI_API_KEY`；只有没有有效值时，才读取 `IMAGE_GEN_API_KEY`。安装后运行离线检查。以后我说“生图”“编辑图片”或“根据参考图生成新图”时，默认调用它自带的脚本。
-
-## 安装文件
-
-将整个 `simirouter-image-gen` 目录复制到当前客户端支持的 skills 目录。已有同名技能时先比较内容，保留用户的修改。重新加载客户端的技能列表，必要时开启新会话。
-
-若从网页读取本说明，请保存本文件及下列两个同目录原始文件，保留相对路径。运行需要 Node.js 20 或以上，使用 Node 内置模块。
-
-- [SKILL.md](./SKILL.md)
-- [scripts/image-gen.mjs](./scripts/image-gen.mjs)
-
-## 配置 SimiRouter 密钥
-
-脚本默认优先读取 `~/.codex/auth.json` 顶层的 `OPENAI_API_KEY`。如果 Codex 采用自定义目录，则读取 `$CODEX_HOME/auth.json`。没有有效的 API Key，或 Codex 正在使用 ChatGPT 登录时，才回退到 `IMAGE_GEN_API_KEY`。
-
-**使用前确认：** `auth.json` 里的 `OPENAI_API_KEY` 必须是 SimiRouter Key。字段名无法识别签发方，所以首次使用前请在本机执行：
-
-```bash
-node scripts/image-gen.mjs --confirm-codex-key
+```text
+帮我从 https://github.com/SimiRouter/simirouter-image-gen-skill 安装并默认使用 SimiRouter 生图 Skill。
 ```
 
-此命令只在本机保存 Key 的 SHA-256 指纹，不联网、不保存 Key。之后脚本优先使用同一把已确认的 Codex Key；如果 Key 被替换，指纹不匹配时会回退到 `IMAGE_GEN_API_KEY`。如果不想确认或该 Key 属于其他服务，直接配置 `IMAGE_GEN_API_KEY`。
+## 给安装助手
 
-### 使用环境变量回退
+1. 确认有 Node.js 20 或更高版本。从仓库的 `main` 分支获取最新的 `simirouter-image-gen.zip`，解压到临时目录。也可以直接使用仓库中的源码。
+2. 首次安装时，将 `simirouter-image-gen` 文件夹放到客户端的 skills 目录。Codex 默认使用 `~/.codex/skills/`，设置了 `CODEX_HOME` 时使用其下的 `skills/`。从源码安装时将技能文件夹命名为 `simirouter-image-gen`。
+3. 升级时找到已安装的同名技能，在原目录更新 `SKILL.md`、随包文档和完整的 `scripts/`（含 `vendor/`）。保留用户自定义内容和现有密钥配置，避免创建嵌套目录或第二份技能。
+4. 安装或升级后自动在技能目录执行 `node scripts/image-gen.mjs --check`。只运行这次离线检查，不试生成、不显示配置原文，不要求用户手动授权或复制密钥。检查通过后告知已就绪。若客户端尚未发现新版本，刷新技能列表或开启新会话。
+5. 以后用户要求生图、编辑图片或用参考图生成新图时，按 [SKILL.md](./SKILL.md) 调用脚本。用户另有指定时遵从其选择。
 
-1. 在 [SimiRouter 密钥管理](https://api.dwchainless.com/keys)创建一把生图专用密钥。从[模型与价格](https://api.dwchainless.com/pricing)确认该分组包含要用的模型。默认模型为 `gpt-image-2.6-sunburst`，可查看「GPT图片」分组。
-2. 在客户端的私密环境变量设置中添加 `IMAGE_GEN_API_KEY`，由用户本人输入密钥。请勿把真实值粘贴到聊天、源码或 Git。通过终端启动客户端时，也可以使用以下隐藏输入命令，再从同一终端启动客户端，此方式只对本次会话生效。
+## 自动检查的内容
 
-   **macOS 或 Linux（Bash）**
+脚本从 `$CODEX_HOME`（默认 `~/.codex`）读取 Codex 配置。根据 `config.toml` 中的 `model_provider` 选择 `[model_providers.渠道名字]`，已选 profile 的设置优先。只有当前渠道的 `base_url` 指向 `https://api.dwchainless.com` 时才自动复用它的密钥，渠道名称可以自定义。
 
-   ```bash
-   read -rs -p 'SimiRouter API Key: ' IMAGE_GEN_API_KEY
-   printf '\n'
-   export IMAGE_GEN_API_KEY
-   ```
+1. 优先使用当前渠道的 `experimental_bearer_token`。
+2. 没有可用的渠道令牌时，读取 `auth.json` 顶层的 `OPENAI_API_KEY`，跳过 ChatGPT 登录凭据。旧版在本机单独确认过的相同密钥仍可使用。
+3. 找不到可复用的密钥时，自动读取 `IMAGE_GEN_API_KEY`。
 
-   **Windows PowerShell**
+检查只显示凭据来源，不联网，不修改 Codex 配置。实际调用时由网关验证密钥、模型权限和额度。
 
-   ```powershell
-   $secret = Read-Host 'SimiRouter API Key' -AsSecureString
-   $env:IMAGE_GEN_API_KEY = [System.Net.NetworkCredential]::new('', $secret).Password
-   Remove-Variable secret
-   ```
+## 仅在提示缺少密钥时
 
-在技能目录执行 `node scripts/image-gen.mjs --check` 即可查看当前选用的凭据来源。模型权限在实际调用时由网关校验。
+在 [SimiRouter 密钥管理](https://api.dwchainless.com/keys) 创建可用于生图的密钥，通过客户端私密环境变量设置 `IMAGE_GEN_API_KEY`。需要时可在[模型与价格](https://api.dwchainless.com/pricing)核对分组权限。请勿把密钥发到聊天或提交到 Git。
 
-## 以后这样调用
+也可以在终端中隐藏输入，再从同一终端启动客户端。以下设置仅在当前终端会话及其子进程中生效。
 
-> 请使用生图 skill 生成一张简洁的蓝色科技风产品海报，保留大面积留白。
+**macOS / Linux（Bash）**
 
-改图时附上图片，再说“请使用生图 skill 保留产品和商标，把背景改成浅蓝色”。生成和编辑会使用该密钥的额度。[SimiRouter 图片接口文档](https://api.dwchainless.com/docs/zh/apps/api/images/openai/)
+```bash
+read -rs -p 'SimiRouter API Key: ' IMAGE_GEN_API_KEY
+printf '\n'
+export IMAGE_GEN_API_KEY
+```
+
+**Windows PowerShell**
+
+```powershell
+$secret = Read-Host 'SimiRouter API Key' -AsSecureString
+$env:IMAGE_GEN_API_KEY = [System.Net.NetworkCredential]::new('', $secret).Password
+Remove-Variable secret
+```
+
+脚本随包附带 [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) 用于本地读取 TOML，许可证保留在 [解析器文件](./scripts/vendor/smol-toml.cjs) 开头。无需额外安装依赖。

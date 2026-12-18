@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const cli = fileURLToPath(new URL('../scripts/image-gen.mjs', import.meta.url));
 const png =
@@ -29,11 +29,11 @@ function fixture(t, mock) {
       mock +
       '\n};\n'
   );
-  const run = (args, key = 'offline-test-key') =>
-    spawnSync(process.execPath, ['--import', preload, cli, ...args], {
+  const run = (args, key = 'offline-test-key', codexHome) =>
+    spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, cli, ...args], {
       cwd: dir,
       encoding: 'utf8',
-      env: { HOME: dir, USERPROFILE: dir, IMAGE_GEN_API_KEY: key },
+      env: { HOME: dir, USERPROFILE: dir, CODEX_HOME: codexHome, IMAGE_GEN_API_KEY: key },
     });
   return { dir, run };
 }
@@ -181,11 +181,43 @@ for (const spec of [
   });
 }
 
+test('normalizes pixel separators and sends no resolution for pixels or auto', (t) => {
+  const { run } = fixture(t, `
+    const body = JSON.parse(init.body);
+    assert.equal(body.size, body.prompt);
+    assert.ok(!('resolution' in body));
+    return Response.json({data:[{url:'https://example.com/result.png'}]});`);
+  for (const size of ['1536x2048', '1536*2048', '1536 × 2048', '1536X2048', 'auto']) {
+    const expected = size === 'auto' ? 'auto' : '1536x2048';
+    const res = run(['--prompt', expected, '--size', size]);
+    assert.equal(res.status, 0, res.stderr);
+  }
+});
+
+test('ratio and tier defaults apply to generation and editing', (t) => {
+  const { run } = fixture(t, `
+    const { prompt, size, resolution } = JSON.parse(init.body);
+    assert.equal(size + '/' + resolution, prompt);
+    return Response.json({data:[{url:'https://example.com/result.png'}]});`);
+  for (const [expected, ...args] of [
+    ['4:3/2k', '--size', '4:3', '--resolution', '2K'],
+    ['9:16/1k', '--size', '9 ： 16', '--resolution', '1K'],
+    ['1.414:1/1k', '--size', '1.414:1'],
+    ['1:1/4k', '--resolution', '4k'],
+    ['16:9/4k', '--image', 'https://example.com/ref.png', '--size', '16:9', '--resolution', '4K'],
+  ]) {
+    const res = run(['--prompt', expected, ...args]);
+    assert.equal(res.status, 0, res.stderr);
+  }
+});
+
 test('rejects conflicting or unknown options before any request', (t) => {
   const { run } = fixture(t, 'process.abort()');
   for (const args of [
     ['--size', '3840x2160', '--resolution', '4k'],
-    ['--resolution', '4k'],
+    ['--size', 'auto', '--resolution', '4k'],
+    ['--size', '0*1536'],
+    ['--size', '1 5x2048'],
     ['--size', '3:4', '--resolution', '8k'],
     ['--size', '4k'],
     ['--response-format', 'png'],
@@ -193,6 +225,74 @@ test('rejects conflicting or unknown options before any request', (t) => {
   ]) {
     const res = run(['--prompt', 'test', ...args]);
     assert.equal(res.status, 1, String(args));
+  }
+});
+
+test('active SimiRouter provider uses its token, then API-key auth, then the environment', (t) => {
+  const { dir, run } = fixture(t, `
+    const expected = JSON.parse(init.body).prompt;
+    assert.equal(init.headers.Authorization, 'Bearer ' + expected + '-fixture');
+    assert.equal(url, 'https://api.dwchainless.com/v1/images/generations');
+    return Response.json({data:[{url:'https://example.com/result.png'}]});`);
+  const folder = path.join(dir, '.codex');
+  mkdirSync(folder);
+  const auth = path.join(folder, 'auth.json');
+  const config = path.join(folder, 'config.toml');
+  const router = `model_provider = "work"
+[model_providers.other]
+base_url = "https://api.dwchainless.com/v1"
+experimental_bearer_token = "inactive-fixture"
+[model_providers.work]
+base_url = 'https://api.dwchainless.com/v1/' # primary
+`;
+  const check = (source, expected, env = '') => {
+    const res = run(['--check'], env);
+    assert.equal(res.status, 0, res.stderr);
+    assert.ok(res.stdout.includes(source));
+    assert.doesNotMatch(res.stdout + res.stderr, /-fixture/);
+    const request = run(['--prompt', expected], env);
+    assert.equal(request.status, 0, request.stderr);
+  };
+  writeFileSync(auth, JSON.stringify({ OPENAI_API_KEY: 'auth-fixture' }));
+  writeFileSync(config, router + 'experimental_bearer_token = "inline-fixture"');
+  check('config.toml', 'inline');
+  writeFileSync(config, router);
+  check('auth.json', 'auth');
+  writeFileSync(auth, JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: 'stale-fixture' }));
+  check('IMAGE_GEN_API_KEY', 'env', 'env-fixture');
+  assert.equal(run(['--check'], '').status, 1);
+  assert.equal(existsSync(path.join(dir, '.simirouter-image-gen')), false);
+});
+
+test('honors profile selection and ignores unrelated, deceptive or malformed configs', (t) => {
+  const { dir, run } = fixture(t, 'process.abort()');
+  const folder = path.join(dir, '.codex');
+  mkdirSync(folder);
+  writeFileSync(path.join(folder, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'private-fixture' }));
+  const profile = `model_provider = 'other'
+profile = 'work'
+[profiles.work]
+model_provider = 'images'
+[model_providers.other]
+base_url = 'https://example.com'
+[model_providers.images]
+experimental_bearer_token = 'secret-fixture'
+base_url = 'https://api.dwchainless.com'`;
+  const config = path.join(folder, 'config.toml');
+  writeFileSync(config, profile);
+  assert.match(run(['--check'], '').stdout, /config\.toml/);
+  for (const raw of [
+    profile.replace("profile = 'work'", ''),
+    profile.replace('https://api.', 'http://api.'),
+    profile.replace('dwchainless.com', 'dwchainless.com.example.com'),
+    profile.replace('dwchainless.com', 'dwchainless.com@example.com'),
+    profile + "\ninvalid = 'secret-fixture",
+  ]) {
+    writeFileSync(config, raw);
+    const res = run(['--check']);
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /IMAGE_GEN_API_KEY/);
+    assert.doesNotMatch(res.stdout + res.stderr, /-fixture/);
   }
 });
 
@@ -261,10 +361,9 @@ test('CODEX_HOME selects a non-default Codex config directory', (t) => {
   const customHome = path.join(dir, 'custom-codex-home');
   mkdirSync(customHome);
   writeFileSync(path.join(customHome, 'auth.json'), JSON.stringify({OPENAI_API_KEY:'fixture-router-key'}));
-  const invoke = (...args) => spawnSync(process.execPath, ['--import', path.join(dir, 'mock.mjs'), cli, ...args], {
-    cwd: dir, encoding: 'utf8', env: {HOME:dir, USERPROFILE:dir, CODEX_HOME:customHome, IMAGE_GEN_API_KEY:'offline-test-key'},
-  });
-  assert.equal(invoke('--confirm-codex-key').status, 0);
-  const res = invoke('--prompt', 'codex');
+  writeFileSync(path.join(customHome, 'config.toml'), `model_provider='images'
+[model_providers.images]
+base_url='https://api.dwchainless.com/v1'`);
+  const res = run(['--prompt', 'codex'], '', customHome);
   assert.equal(res.status, 0, res.stderr);
 });

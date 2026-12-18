@@ -5,8 +5,11 @@ import { lstat, mkdir, open, readFile, stat, unlink, writeFile } from 'node:fs/p
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
+import { parse as parseToml } from './vendor/smol-toml.cjs';
 
 const gateway = 'https://api.dwchainless.com/v1/images/';
+const defaultModel = 'gpt-image-2.6-sunburst';
+const codexHome = process.env.CODEX_HOME || path.join(homedir(), '.codex');
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function usableKey(value) {
@@ -24,13 +27,11 @@ async function localText(file) {
 }
 
 async function codexKey() {
-  const folder = process.env.CODEX_HOME || path.join(homedir(), '.codex');
-  if (!path.isAbsolute(folder)) throw new Error('CODEX_HOME 须为绝对路径。');
-  const raw = await localText(path.join(folder, 'auth.json'));
+  const raw = await localText(path.join(codexHome, 'auth.json'));
   if (!raw) return;
   let auth;
   try {
-    auth = JSON.parse(raw);
+    auth = JSON.parse(raw.replace(/^\uFEFF/, ''));
   } catch (error) {
     if (error instanceof SyntaxError) return;
     throw error;
@@ -40,18 +41,66 @@ async function codexKey() {
   return usableKey(auth?.OPENAI_API_KEY);
 }
 
+async function activeRouter() {
+  const raw = await localText(path.join(codexHome, 'config.toml'));
+  if (!raw) return;
+  try {
+    const config = parseToml(raw.replace(/^\uFEFF/, ''));
+    let profile;
+    if (config.profile !== undefined) {
+      if (typeof config.profile !== 'string') return;
+      profile = config.profiles?.[config.profile];
+      if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return;
+    }
+    const name = profile?.model_provider ?? config.model_provider;
+    if (typeof name !== 'string') return;
+    const provider = config.model_providers?.[name];
+    if (typeof provider?.base_url !== 'string') return;
+    const url = new URL(provider.base_url);
+    // Provider names are arbitrary. Never infer a key's issuer from its prefix.
+    if (url.protocol !== 'https:' || url.origin !== new URL(gateway).origin ||
+        url.username || url.password) return;
+    return provider;
+  } catch {
+    // TOML diagnostics can include the offending line, including its token.
+    return;
+  }
+}
+
 const approvalFile = path.join(homedir(), '.simirouter-image-gen', 'approved-key.sha256');
 const fingerprint = (key) => createHash('sha256').update(key).digest('hex');
 
 async function resolveApiKey() {
-  const approved = (await localText(approvalFile)).trim();
-  if (approved) {
-    const codex = await codexKey();
-    if (codex && fingerprint(codex) === approved) return { key: codex, source: 'Codex auth.json' };
+  const router = await activeRouter();
+  const token = usableKey(router?.experimental_bearer_token);
+  if (token) return { key: token, source: 'Codex config.toml' };
+  // Older installations may have explicitly approved a SimiRouter key.
+  const approved = router ? '' : (await localText(approvalFile)).trim();
+  if (router || approved) {
+    const key = await codexKey();
+    if (key && (router || fingerprint(key) === approved))
+      return { key, source: 'Codex auth.json' };
   }
   const fallback = usableKey(process.env.IMAGE_GEN_API_KEY);
   if (fallback) return { key: fallback, source: 'IMAGE_GEN_API_KEY' };
-  throw new Error('请设置 IMAGE_GEN_API_KEY；如已确认 Codex 中的密钥由 SimiRouter 签发，可按 INSTALL.md 在本机授权一次。');
+  throw new Error('未找到可用的 SimiRouter 密钥，请设置环境变量 IMAGE_GEN_API_KEY。');
+}
+
+function imageSize(input, tier) {
+  const resolution = tier?.trim().toLowerCase();
+  const size = input?.trim() ?? (tier === undefined ? '1024x1024' : '1:1');
+  const ratio = /^([1-9]\d*(?:\.\d+)?)\s*[:：]\s*([1-9]\d*(?:\.\d+)?)$/.exec(size);
+  if (ratio) {
+    if (resolution !== undefined && !['1k', '2k', '4k'].includes(resolution))
+      throw new Error('--resolution 可选 1k、2k 或 4k。');
+    return { size: ratio[1] + ':' + ratio[2], resolution: resolution ?? '1k' };
+  }
+  if (resolution !== undefined)
+    throw new Error('指定像素或 auto 时请省略 --resolution。');
+  if (size.toLowerCase() === 'auto') return { size: 'auto' };
+  const pixels = /^([1-9]\d*)\s*[xX×*＊]\s*([1-9]\d*)$/.exec(size);
+  if (pixels) return { size: pixels[1] + 'x' + pixels[2] };
+  throw new Error('--size 请使用像素宽x高、宽高比或 auto。');
 }
 
 function httpsImage(value) {
@@ -88,7 +137,7 @@ async function main() {
       prompt: { type: 'string' },
       image: { type: 'string', multiple: true, default: [] },
       model: { type: 'string' },
-      size: { type: 'string', default: '1024x1024' },
+      size: { type: 'string' },
       resolution: { type: 'string' },
       quality: { type: 'string' },
       'response-format': { type: 'string' },
@@ -96,6 +145,7 @@ async function main() {
       timeout: { type: 'string', default: '600' },
     },
   });
+  if (!path.isAbsolute(codexHome)) throw new Error('CODEX_HOME 须为绝对路径。');
   if (values['confirm-codex-key']) {
     const key = await codexKey();
     if (!key) throw new Error('Codex 配置中没有可授权的 API Key。');
@@ -115,21 +165,7 @@ async function main() {
     (editing ? '根据参考图生成一张新图，保留主体和主要构图。' : '');
   if (!prompt) throw new Error('请通过 --prompt 描述想生成的图片。');
 
-  const ratio = /^(?:[1-9]\d*(?:\.\d+)?):(?:[1-9]\d*(?:\.\d+)?)$/.test(
-    values.size
-  );
-  if (
-    !ratio &&
-    values.size !== 'auto' &&
-    !/^[1-9]\d*x[1-9]\d*$/.test(values.size)
-  )
-    throw new Error('--size 请使用像素宽x高、宽高比或 auto。');
-  const resolution = values.resolution?.toLowerCase();
-  if (
-    resolution !== undefined &&
-    (!ratio || !['1k', '2k', '4k'].includes(resolution))
-  )
-    throw new Error('--resolution 须配合比例尺寸使用，可选 1k、2k 或 4k。');
+  const dimensions = imageSize(values.size, values.resolution);
   if (
     values.quality !== undefined &&
     ![
@@ -153,9 +189,9 @@ async function main() {
   const apiTimeout = Number(values.timeout);
   if (!Number.isInteger(apiTimeout) || apiTimeout < 1 || apiTimeout > 3600)
     throw new Error('--timeout 须为 1 到 3600 秒。该超时只限制 SimiRouter 请求。');
-  const model = values.model || process.env.IMAGE_GEN_MODEL || 'gpt-image-2.6-sunburst';
+  const model = values.model || process.env.IMAGE_GEN_MODEL || defaultModel;
   // Other models may not accept response_format; preserve their native default.
-  const effectiveResponseFormat = responseFormat ?? (model === 'gpt-image-2.6-sunburst'
+  const effectiveResponseFormat = responseFormat ?? (model === defaultModel
     ? (values.out ? 'b64_json' : 'url') : undefined);
 
   let output;
@@ -177,10 +213,9 @@ async function main() {
   const body = {
     model,
     prompt,
-    size: values.size,
+    ...dimensions,
     n: 1,
     output_format: 'png',
-    ...(resolution !== undefined && { resolution }),
     ...(values.quality !== undefined && { quality: values.quality }),
     response_format: effectiveResponseFormat,
   };
