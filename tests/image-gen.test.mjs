@@ -282,14 +282,32 @@ test('style list works offline without any key and presets support free text', a
   const { run } = fixture(t, 'process.abort()');
   const res = run(['--list-styles'], '');
   assert.equal(res.status, 0, res.stderr);
-  const { styles, fonts } = JSON.parse(res.stdout);
+  const { styles, fonts, groups } = JSON.parse(res.stdout);
   const { visualStyle, typography } = await import('../scripts/styles.mjs');
   for (const name of ['京范儿', '京野范儿', '文艺范儿', '水墨风', '简笔画'])
-    assert.ok(visualStyle(name).includes(styles[name]));
+    assert.ok(styles[name], name);
+  const styleNames = Object.keys(styles);
+  assert.ok(styleNames.length >= 30);
+  assert.ok(groups && typeof groups === 'object' && !Array.isArray(groups));
+  const groupedNames = Object.values(groups).flatMap(names => {
+    assert.ok(Array.isArray(names));
+    return names;
+  });
+  assert.equal(new Set(groupedNames).size, groupedNames.length);
+  assert.deepEqual(new Set(groupedNames), new Set(styleNames));
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  for (const [name, description] of Object.entries(styles)) {
+    assert.ok(description?.trim(), name);
+    assert.ok(visualStyle(name).includes(description), name);
+    assert.ok(readme.includes(name), `README.md is missing ${name}`);
+  }
   for (const [name, description] of Object.entries(fonts))
     assert.equal(typography(name), description);
+  assert.equal(visualStyle('赛博朋克风'), visualStyle('赛博朋克'));
+  assert.equal(visualStyle('胶片风'), visualStyle('复古胶片'));
   assert.match(visualStyle('京野范儿 + 水墨风 + 少量朱红'), /燕山.*宣纸.*少量朱红/);
-  assert.equal(visualStyle('胶片+水彩'), '胶片+水彩');
+  assert.match(visualStyle('胶片+水彩'), /复古胶片.*透明水彩/);
+  assert.equal(visualStyle('蓝晒+丝网印刷'), '蓝晒+丝网印刷');
   assert.equal(typography('略带倾斜的铅笔字'), '略带倾斜的铅笔字');
 });
 
