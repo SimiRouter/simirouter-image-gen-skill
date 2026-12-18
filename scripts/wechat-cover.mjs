@@ -1,7 +1,7 @@
 import { access, constants, lstat, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PNG } from './vendor/pngjs.cjs';
-import { decodePng, savePng } from './png.mjs';
+import { decodePng, historyPath, savePng } from './png.mjs';
 import { typography, visualStyle } from './styles.mjs';
 
 // Request multiples of 16, then trim the wide cover to approximately 2.35:1.
@@ -170,7 +170,7 @@ async function outputPaths(values) {
   if (output && path.extname(output).toLowerCase() !== '.png')
     throw new Error('请为合成图指定 .png 输出路径。');
   const dir = output ? path.dirname(output)
-    : path.resolve(values['out-dir'] || 'wechat-cover-' + Date.now());
+    : values['out-dir'] ? path.resolve(values['out-dir']) : historyPath('wechat-cover');
   const prefix = output ? path.basename(output, path.extname(output)) : 'cover';
   const paths = {
     wide: path.join(dir, prefix + '-wide.png'),

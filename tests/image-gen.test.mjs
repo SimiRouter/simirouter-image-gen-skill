@@ -69,11 +69,22 @@ test('generation uses the fixed gateway and saves without overwriting', (t) => {
   const res = run(args);
   assert.equal(res.status, 0, res.stderr);
   assert.equal(JSON.parse(res.stdout).path, path.join(dir, 'poster.png'));
+  assert.equal(existsSync(path.join(dir, 'history')), false);
   assert.equal(run(args).status, 1);
   assert.equal(
     readFileSync(path.join(dir, 'poster.png')).toString('base64'),
     png
   );
+});
+
+test('a blocked history directory stops generation before the billed request', (t) => {
+  const { dir, run } = fixture(t, "throw new Error('unexpected request');");
+  const blocked = path.join(dir, 'history');
+  writeFileSync(blocked, 'existing file');
+  const res = run(['--prompt', 'poster']);
+  assert.equal(res.status, 1, res.stderr);
+  assert.doesNotMatch(res.stderr, /开始请求|unexpected request/);
+  assert.equal(readFileSync(blocked, 'utf8'), 'existing file');
 });
 
 test('editing uses ordered local and HTTPS references for variations and explicit instructions', (t) => {
@@ -101,12 +112,15 @@ test('editing uses ordered local and HTTPS references for variations and explici
   for (const instructions of [[], ['--prompt', 'change background']]) {
     const res = run([...args, ...instructions]);
     assert.equal(res.status, 0, res.stderr);
-    assert.equal(JSON.parse(res.stdout).url, 'https://example.com/result.png');
+    const result = JSON.parse(res.stdout);
+    assert.equal(result.url, 'https://example.com/result.png');
+    assert.equal(path.dirname(result.path), path.join(dir, 'history'));
+    assert.equal(readFileSync(result.path).toString('base64'), png);
   }
 });
 
 test('default URL is downloaded without credentials and preferred to inline data', (t) => {
-  const {run} = fixture(t, `
+  const {dir, run} = fixture(t, `
     assert.equal(url, 'https://api.dwchainless.com/v1/images/generations');
     assert.equal(JSON.parse(init.body).response_format, 'url');
     return Response.json({data:[{url:'https://example.com/result.png', b64_json:'invalid', width:99,height:99}]});`);
@@ -115,19 +129,22 @@ test('default URL is downloaded without credentials and preferred to inline data
   const result = JSON.parse(res.stdout);
   assert.equal(result.url, 'https://example.com/result.png');
   assert.equal(result.size, '1x1');
-  assert.ok(result.path.endsWith('.png'));
+  assert.equal(path.dirname(result.path), path.join(dir, 'history'));
+  assert.match(path.basename(result.path), /^generated-image-\d+\.png$/);
   assert.equal(readFileSync(result.path).toString('base64'), png);
   assert.match(res.stderr, /API .* 秒，下载 .* 秒，本地处理 .* 秒/);
 });
 
 test('an explicit Base64 request uses inline data when both formats are returned', (t) => {
-  const { run } = fixture(t, `
+  const { dir, run } = fixture(t, `
     assert.equal(JSON.parse(init.body).response_format, 'b64_json');
     return Response.json({data:[{url:'https://example.com/result.png',b64_json:'${png}'}]});
   `, "if (String(url).startsWith('https://example.com/')) process.abort();");
   const res = run(['--prompt', 'poster', '--response-format', 'b64_json']);
   assert.equal(res.status, 0, res.stderr);
-  assert.equal(readFileSync(JSON.parse(res.stdout).path).toString('base64'), png);
+  const result = JSON.parse(res.stdout);
+  assert.equal(path.dirname(result.path), path.join(dir, 'history'));
+  assert.equal(readFileSync(result.path).toString('base64'), png);
 });
 
 test('CDN failures recover from the same response or return the URL without retrying generation', (t) => {

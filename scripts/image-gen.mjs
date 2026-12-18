@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { access, constants, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
-import { decodePng, maxPngBytes, pngSignature, savePng } from './png.mjs';
+import { decodePng, historyPath, maxPngBytes, pngSignature, savePng } from './png.mjs';
 import { listStyles, styledPrompt } from './styles.mjs';
 import { parse as parseToml } from './vendor/smol-toml.cjs';
 
@@ -225,13 +225,14 @@ async function main() {
     (values.image.length ? '根据参考图生成一张新图，保留主体和主要构图。' : '');
   if (!prompt) throw new Error('请通过 --prompt 描述想生成的图片。');
   const dimensions = imageSize(values.size, values.resolution);
-  const output = path.resolve(
-    values.out || 'generated-image-' + Date.now() + '.png'
-  );
+  const output = values.out ? path.resolve(values.out) : historyPath('generated-image', '.png');
   if (path.extname(output).toLowerCase() !== '.png')
     throw new Error('请选择 .png 输出路径。');
-  if (!(await stat(path.dirname(output))).isDirectory())
+  const dir = path.dirname(output);
+  if (!values.out) await mkdir(dir, { recursive: true });
+  if (!(await stat(dir)).isDirectory())
     throw new Error('请选择已有的输出目录。');
+  await access(dir, constants.W_OK);
   try {
     await lstat(output);
     throw new Error('输出文件已存在，请换一个文件名。');

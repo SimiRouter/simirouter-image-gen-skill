@@ -161,6 +161,7 @@ test('WeChat size generates a wide cover then uses it as a style reference for t
   assert.equal(reference.height, 872);
   assert.deepEqual(pixel(reference, 1024, 436), red);
   assertCovers(path.join(dir, 'pair'));
+  assert.equal(existsSync(path.join(dir, 'history')), false);
 });
 
 test('WeChat size rejects either missing prompt before requesting an image', (t) => {
@@ -391,10 +392,14 @@ test('URL-only responses are downloaded without credentials and original referen
     { url: gateway + 'edits', link: squareLink },
   ]);
   const ref = 'https://images.example.test/brand.png';
-  const res = run([...wideArgs, ...squareArgs, '--image', ref]);
+  const res = run([...wideArgs, ...squareArgs, '--image', ref], '');
   assert.equal(res.status, 0, res.stderr);
   assert.deepEqual(res.downloads, [wideLink, squareLink]);
   const output = JSON.parse(res.stdout);
+  const pair = path.dirname(output.path);
+  assert.equal(path.dirname(pair), path.join(dir, 'history'));
+  assert.match(path.basename(pair), /^wechat-cover-\d+$/);
+  assert.deepEqual([output.wide, output.square, output.path], filenames.map(file => path.join(pair, file)));
   assert.equal(output.wideUrl, wideLink);
   assert.equal(output.squareUrl, squareLink);
   assert.equal(output.url, undefined);
@@ -402,5 +407,5 @@ test('URL-only responses are downloaded without credentials and original referen
   assert.deepEqual(res.requests[0].body.images, [{ image_url: ref }]);
   assert.match(res.requests[1].body.images[0].image_url, /^data:image\/png;base64,/);
   assert.deepEqual(res.requests[1].body.images.slice(1), [{ image_url: ref }]);
-  assertCovers(path.join(dir, 'pair'));
+  assertCovers(pair);
 });

@@ -5,7 +5,7 @@ description: 通过 SimiRouter 生图、编辑图片、根据参考图生成新�
 
 # SimiRouter 生图
 
-从用户当前工作目录用 Node.js 20+ 调用本技能的 `scripts/image-gen.mjs` 绝对路径。输入图和输出路径相对于用户工作目录。以下示例以技能目录为起点。
+从用户当前工作目录用 Node.js 20+ 调用本技能的 `scripts/image-gen.mjs` 绝对路径。输入图和输出路径相对于用户工作目录。默认让脚本把图片保存到该目录下的 `history/`，不要切换到技能目录。只有用户指定保存位置时才传 `--out` 或双封面的 `--out-dir`。以下示例以技能目录为起点。
 
 安装或升级时自动执行一次 `node scripts/image-gen.mjs --check`，只做离线检查。让脚本自动选择密钥，助手不要自行读取或展示配置原文。仅当脚本提示缺少密钥时，告知用户在本机设置 `IMAGE_GEN_API_KEY`，详见 [INSTALL.md](./INSTALL.md)。创作时不重复检查或询问配置。
 
@@ -78,7 +78,7 @@ description: 通过 SimiRouter 生图、编辑图片、根据参考图生成新�
 node scripts/image-gen.mjs --size wechat --article-title "今年的第一杯春茶，怎么选？" --style "文艺范儿+青绿色水彩，暖金晨光" --wide-mode visual --wide-prompt "茶园远景，薄雾里有人在采茶" --square-text "春茶上市" --font "杂志标题" --square-prompt "突出春茶二字，上市略小，嫩叶点缀边角"
 ```
 
-优先展示 `path` 合成图，附上 `wide` 和 `square` 的本地链接。默认尺寸依次为 2920×872、2048×872、2048×2048，以实际文件为准。`wideUrl` 和 `squareUrl` 是接口返回的临时源图链接，宽图未经本地裁切。对照两段原话检查主体、标题、禁用项和画风。看不到成图时说明未核验，发现偏差不要自动付费重试。
+双封面默认保存在 `history/wechat-cover-时间戳/`。展示 `path` 合成图，附上合成图、`wide` 和 `square` 的本地文件链接。默认尺寸依次为 2920×872、2048×872、2048×2048，以实际文件为准。对照两段原话检查主体、标题、禁用项和画风。看不到成图时说明未核验，发现偏差不要自动付费重试。
 
 用户只改方图时用 `--reuse-wide <已保存宽图.png> --square-prompt "新要求"`，只改宽图时用 `--reuse-square <已保存方图.png> --wide-prompt "新要求"`。复用的一侧不再传该侧的模式、文案或画面要求。用户明确要对比多种宽图时，保留同一张方图，只重做宽图，每版写到新目录。
 
@@ -87,10 +87,11 @@ node scripts/image-gen.mjs --size wechat --article-title "今年的第一杯春�
 ```bash
 node scripts/image-gen.mjs --prompt "雨后的老街，路灯倒映在石板路上，水彩风格" --size 4:3 --resolution 2k
 node scripts/image-gen.mjs --image ./product.png --prompt "保留产品和商标，把背景换成浅蓝色" --size 1536x2048
-node scripts/image-gen.mjs --image ./product.png --image ./scene.jpg --prompt "把第一张图的产品放进第二张图的场景" --out ./composite.png
+node scripts/image-gen.mjs --image ./product.png --image ./scene.jpg --prompt "把第一张图的产品放进第二张图的场景"
 ```
 
 - 无参考图时走文生图接口。按顺序为每张参考图传一个 `--image`，脚本自动走编辑接口。接受本地 PNG、JPEG、WebP 和可供网关读取的 HTTPS 图片地址。只有参考图时默认保留主体和主要构图生成变体。
-- 普通生图每次请求一张。脚本默认传 `response_format: "url"`，自动下载到当前工作目录，也可用 `--out` 指定 PNG 路径。优先展示 `path` 对应的本地图片，保留接口返回的临时 `url`。仅报告实际 `size`。接口只返回 Base64 时脚本会直接保存，不需要再次下载。
-- 如果结果标记为 `incomplete`，保留已有的本地文件和可用链接。下载失败时仅尝试从原链接取回图片，不附带生图密钥，不重新生成。双封面只成功一张时说明进度，后续可复用已保存的一侧。
+- 普通生图和改图每次请求一张。脚本默认传 `response_format: "url"`，自动下载并校验原图，默认保存为 `history/generated-image-时间戳.png`。接口只返回 Base64 时脚本会直接保存。
+- 保存成功后，用 `path` 对应的本地文件展示预览，并用同一绝对路径提供「打开高清原图」链接。仅报告实际 `size`。不要重复下载，也不要展示「在线原图」或临时网址（`url`、`wideUrl`、`squareUrl`），除非用户明确索要。
+- 如果结果标记为 `incomplete`，保留已有的本地文件和可用链接。下载失败时仅尝试从原链接取回图片，仍按上述规则保存，不附带生图密钥，不重新生成。双封面只成功一张时说明进度，后续可复用已保存的一侧。
 - 若进程仍在运行，继续等待同一进程。发生超时或结果不明时先核对使用日志，不自动重发、换密钥或换模型重试，以免重复扣费。
