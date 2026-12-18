@@ -16,8 +16,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const cli = fileURLToPath(new URL('../scripts/image-gen.mjs', import.meta.url));
 const png =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0Z0AAAAASUVORK5CYII=';
-function fixture(t, mock) {
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4AWP4DwQACfsD/c8LaHIAAAAASUVORK5CYII=';
+const cdnMock = `
+  if (String(url).startsWith('https://example.com/')) {
+    assert.equal(init.method ?? 'GET', 'GET');
+    assert.ok(!new Headers(init.headers).has('authorization'));
+    return new Response(Buffer.from('${png}', 'base64'));
+  }
+`;
+function fixture(t, mock, cdn = cdnMock) {
   const dir = realpathSync(
     mkdtempSync(path.join(tmpdir(), 'simirouter-image-'))
   );
@@ -26,14 +33,14 @@ function fixture(t, mock) {
   writeFileSync(
     preload,
     'import assert from "node:assert/strict";\nglobalThis.fetch = async (url, init) => {\n' +
-      mock +
+      cdn + mock +
       '\n};\n'
   );
   const run = (args, key = 'offline-test-key', codexHome) =>
     spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, cli, ...args], {
       cwd: dir,
       encoding: 'utf8',
-      env: { HOME: dir, USERPROFILE: dir, CODEX_HOME: codexHome, IMAGE_GEN_API_KEY: key },
+      env: { HOME: dir, USERPROFILE: dir, CODEX_HOME: codexHome, IMAGE_GEN_API_KEY: key, SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR },
     });
   return { dir, run };
 }
@@ -55,7 +62,7 @@ test('generation uses the fixed gateway and saves without overwriting', (t) => {
     assert.equal(url, 'https://api.dwchainless.com/v1/images/generations');
     assert.equal(init.redirect, 'error');
     assert.equal(init.headers.Authorization, 'Bearer offline-test-key');
-    assert.deepEqual(JSON.parse(init.body), {model:'gpt-image-2.6-sunburst', prompt:'poster', size:'1024x1024', n:1, output_format:'png', response_format:'b64_json'});
+    assert.deepEqual(JSON.parse(init.body), {model:'gpt-image-2.6-sunburst', prompt:'poster', size:'1024x1024', n:1, output_format:'png', response_format:'url', quality:'high'});
     return Response.json({data:[{b64_json:'${png}'}]});`
   );
   const args = ['--prompt', 'poster', '--out', 'poster.png'];
@@ -77,6 +84,8 @@ test('editing uses ordered local and HTTPS references for variations and explici
     const body = JSON.parse(init.body);
     assert.ok(body.prompt);
     assert.equal(body.model, 'gpt-image-2');
+    assert.equal(body.quality, 'high');
+    assert.equal(body.response_format, 'url');
     assert.deepEqual(body.images,[{image_url:'data:image/png;base64,${png}'},{image_url:'https://example.com/ref.png'}]);
     return Response.json({data:[{url:'https://example.com/result.png'}]});`
   );
@@ -96,15 +105,75 @@ test('editing uses ordered local and HTTPS references for variations and explici
   }
 });
 
-test('default URL path returns the first response without fetching the image', (t) => {
+test('default URL is downloaded without credentials and preferred to inline data', (t) => {
   const {run} = fixture(t, `
     assert.equal(url, 'https://api.dwchainless.com/v1/images/generations');
     assert.equal(JSON.parse(init.body).response_format, 'url');
-    return Response.json({data:[{url:'https://example.com/result.png'}]});`);
+    return Response.json({data:[{url:'https://example.com/result.png', b64_json:'invalid', width:99,height:99}]});`);
   const res = run(['--prompt', 'poster']);
   assert.equal(res.status, 0, res.stderr);
-  assert.deepEqual(JSON.parse(res.stdout), {url:'https://example.com/result.png'});
-  assert.match(res.stderr, /API .* 秒，本地处理 .* 秒/);
+  const result = JSON.parse(res.stdout);
+  assert.equal(result.url, 'https://example.com/result.png');
+  assert.equal(result.size, '1x1');
+  assert.ok(result.path.endsWith('.png'));
+  assert.equal(readFileSync(result.path).toString('base64'), png);
+  assert.match(res.stderr, /API .* 秒，下载 .* 秒，本地处理 .* 秒/);
+});
+
+test('an explicit Base64 request uses inline data when both formats are returned', (t) => {
+  const { run } = fixture(t, `
+    assert.equal(JSON.parse(init.body).response_format, 'b64_json');
+    return Response.json({data:[{url:'https://example.com/result.png',b64_json:'${png}'}]});
+  `, "if (String(url).startsWith('https://example.com/')) process.abort();");
+  const res = run(['--prompt', 'poster', '--response-format', 'b64_json']);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(readFileSync(JSON.parse(res.stdout).path).toString('base64'), png);
+});
+
+test('CDN failures recover from the same response or return the URL without retrying generation', (t) => {
+  for (const hasInlineData of [true, false]) {
+    const url = 'https://example.com/result.png';
+    const { dir, run } = fixture(t, `
+      if (globalThis.generated) process.abort();
+      globalThis.generated = true;
+      return Response.json({data:[{url:'${url}',b64_json:${JSON.stringify(hasInlineData ? png : null)}}]});
+    `, `
+      if (String(url) === '${url}') {
+        if (globalThis.downloaded) process.abort();
+        globalThis.downloaded = true;
+        assert.ok(!new Headers(init.headers).has('authorization'));
+        return new Response('CDN failure', {status: 503});
+      }
+    `);
+    const res = run(['--prompt', 'poster', '--out', 'poster.png']);
+    const output = path.join(dir, 'poster.png');
+    assert.equal(res.status, hasInlineData ? 0 : 1, res.stderr);
+    assert.equal(existsSync(output), hasInlineData);
+    if (hasInlineData) assert.equal(readFileSync(output).toString('base64'), png);
+    else assert.deepEqual(JSON.parse(res.stdout), { url, incomplete: true });
+  }
+});
+
+test('CDN redirects only follow HTTPS and never save an HTML error page as PNG', (t) => {
+  const { dir, run } = fixture(t, `
+    const name = JSON.parse(init.body).prompt;
+    return Response.json({data:[{url:'https://example.com/' + name}]});
+  `, `
+    if (init.method === 'GET') {
+      assert.ok(!new Headers(init.headers).has('authorization'));
+      if (url === 'https://example.com/file') return new Response(Buffer.from('${png}', 'base64'));
+      if (url === 'https://example.com/html') return new Response('<html>expired</html>');
+      if (String(url).startsWith('http:')) process.abort();
+      const location = url.endsWith('/http') ? 'http://example.com/file' : '/file';
+      return new Response(null, { status: 302, headers: { location } });
+    }
+  `);
+  for (const name of ['https', 'http', 'html']) {
+    const res = run(['--prompt', name, '--out', name + '.png']);
+    assert.equal(res.status, name === 'https' ? 0 : 1, res.stderr);
+    assert.equal(JSON.parse(res.stdout).url, 'https://example.com/' + name);
+    assert.equal(existsSync(path.join(dir, name + '.png')), name === 'https');
+  }
 });
 
 test('network failures report elapsed wait without leaking the key', (t) => {
@@ -131,14 +200,13 @@ test('error and malformed result leave no image or sensitive output', (t) => {
 for (const spec of [
   {
     name: 'explicit pixels and quality',
-    args: ['--size', '3840x2160', '--quality', 'high'],
-    fields: { size: '3840x2160', quality: 'high' },
+    args: ['--size', '3840x2160', '--quality', 'medium'],
+    fields: { size: '3840x2160', quality: 'medium' },
     result: {
       data: [
         { width: 3840, height: 2160, url: 'https://example.com/photo.png' },
       ],
     },
-    size: '3840x2160',
   },
   {
     name: 'aspect ratio and resolution tier',
@@ -148,10 +216,9 @@ for (const spec of [
       size: '1536x2048',
       data: [{ url: 'https://example.com/poster.png' }],
     },
-    size: '1536x2048',
   },
 ]) {
-  test(spec.name + ' requests a URL and reports gateway output size', (t) => {
+  test(spec.name + ' requests a URL and reports the local PNG dimensions', (t) => {
     const { run } = fixture(
       t,
       `
@@ -161,6 +228,7 @@ for (const spec of [
         prompt: 'poster',
         n: 1,
         output_format: 'png',
+        quality: 'high',
         ...spec.fields,
         response_format: 'url',
       })});
@@ -174,10 +242,10 @@ for (const spec of [
       'url',
     ]);
     assert.equal(res.status, 0, res.stderr);
-    assert.deepEqual(JSON.parse(res.stdout), {
-      url: spec.result.data[0].url,
-      size: spec.size,
-    });
+    const output = JSON.parse(res.stdout);
+    assert.equal(output.url, spec.result.data[0].url);
+    assert.equal(output.size, '1x1');
+    assert.equal(readFileSync(output.path).toString('base64'), png);
   });
 }
 

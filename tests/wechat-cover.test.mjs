@@ -1,0 +1,311 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const { PNG } = createRequire(import.meta.url)('../scripts/vendor/pngjs.cjs');
+const cli = fileURLToPath(new URL('../scripts/image-gen.mjs', import.meta.url));
+const style = '水彩';
+const quality = 'high';
+const widePrompt = '仅横图的描述';
+const squarePrompt = '仅方图的描述';
+const red = [255, 0, 0, 255];
+const blue = [0, 0, 255, 255];
+const filenames = ['cover-wide.png', 'cover-square.png', 'cover-combined.png'];
+const gateway = 'https://api.dwchainless.com/v1/images/';
+
+function solidPng(width, height, color) {
+  return PNG.sync.write({ width, height, data: Buffer.alloc(width * height * 4, Buffer.from(color)) });
+}
+
+function fixture(t, responses = []) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'simirouter-wechat-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const preload = path.join(dir, 'mock.mjs');
+  const requestLog = path.join(dir, 'requests.jsonl');
+  const downloadLog = path.join(dir, 'downloads.jsonl');
+  writeFileSync(preload, `
+import { appendFileSync } from 'node:fs';
+const responses = ${JSON.stringify(responses)};
+globalThis.fetch = async (url, init) => {
+  if (String(url).startsWith('https://images.example.test/')) {
+    if (init.method && init.method !== 'GET') throw new Error('Expected GET');
+    if (new Headers(init.headers).has('authorization')) throw new Error('Unexpected credential');
+    appendFileSync(${JSON.stringify(downloadLog)}, JSON.stringify(String(url)) + '\\n');
+    const png = ${JSON.stringify({ [wideLink]: wideResponse.png, [squareLink]: squareResponse.png })}[String(url)];
+    if (!png) throw new Error('Unexpected download');
+    return new Response(Buffer.from(png, 'base64'));
+  }
+  const request = { url: String(url), method: init.method, body: JSON.parse(init.body) };
+  appendFileSync(${JSON.stringify(requestLog)}, JSON.stringify(request) + '\\n');
+  const response = responses.shift();
+  if (!response || request.url !== response.url) throw new Error('Unexpected request');
+  return response.status
+    ? new Response('mock gateway failure', { status: response.status })
+    : Response.json({ data: [{ b64_json: response.png, url: response.link }] });
+};
+`);
+  return {
+    dir,
+    run(args, outDir = './pair', sharedStyle = style) {
+      writeFileSync(requestLog, '');
+      writeFileSync(downloadLog, '');
+      const result = spawnSync(
+        process.execPath,
+        ['--import', pathToFileURL(preload).href, cli, '--size', 'wechat',
+          ...(sharedStyle ? ['--style', sharedStyle] : []),
+          ...(outDir ? ['--out-dir', outDir] : []), ...args],
+        {
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR,
+            HOME: dir, USERPROFILE: dir, CODEX_HOME: dir, IMAGE_GEN_API_KEY: 'offline-test-key',
+          },
+          timeout: 15000,
+        },
+      );
+      assert.ifError(result.error);
+      const requests = readFileSync(requestLog, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+      const downloads = readFileSync(downloadLog, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+      return { ...result, requests, downloads };
+    },
+  };
+}
+
+const wideArgs = ['--wide-prompt', widePrompt];
+const squareArgs = ['--square-prompt', squarePrompt];
+const wideLink = 'https://images.example.test/wide.png';
+const squareLink = 'https://images.example.test/square.png';
+
+function coverResponses(wideWidth, wideHeight, squareWidth) {
+  return [
+    { url: gateway + 'generations', png: solidPng(wideWidth, wideHeight, red).toString('base64') },
+    { url: gateway + 'edits', png: solidPng(squareWidth, squareWidth, blue).toString('base64') },
+  ];
+}
+
+const [wideResponse, squareResponse] = coverResponses(2048, 880, 2048);
+
+function assertRequest({ url, method, body }, endpoint, size, prompt, excluded) {
+  assert.equal(url, gateway + endpoint);
+  assert.equal(method, 'POST');
+  assert.equal(body.size, size);
+  assert.equal(body.n, 1);
+  assert.equal(body.output_format, 'png');
+  assert.equal(body.response_format, 'url');
+  assert.equal(body.quality, quality);
+  assert.ok(body.prompt.includes(style), body.prompt);
+  assert.ok(body.prompt.includes(prompt), body.prompt);
+  assert.ok(!body.prompt.includes(excluded), body.prompt);
+}
+
+function referenceBytes(request) {
+  assert.equal(request.body.images.length, 1);
+  const prefix = 'data:image/png;base64,';
+  const url = request.body.images[0].image_url;
+  assert.ok(url.startsWith(prefix));
+  return Buffer.from(url.slice(prefix.length), 'base64');
+}
+
+function pixel(image, x, y) {
+  const offset = (y * image.width + x) * 4;
+  return Array.from(image.data.subarray(offset, offset + 4));
+}
+
+function readPng(dir, filename, width, height) {
+  const image = PNG.sync.read(readFileSync(path.join(dir, filename)));
+  assert.equal(image.width, width, filename);
+  assert.equal(image.height, height, filename);
+  return image;
+}
+
+function assertCovers(dir, tier = '2k') {
+  const dimensions = {
+    '1k': [1024, 436, 1024],
+    '2k': [2048, 872, 2048],
+    '4k': [3840, 1634, 2160],
+  }[tier];
+  const [wideWidth, wideHeight, squareWidth] = dimensions;
+  const wide = readPng(dir, filenames[0], wideWidth, wideHeight);
+  const square = readPng(dir, filenames[1], squareWidth, squareWidth);
+  const combined = readPng(dir, filenames[2], wideWidth + wideHeight, wideHeight);
+  assert.deepEqual(pixel(wide, Math.floor(wideWidth / 2), Math.floor(wideHeight / 2)), red);
+  assert.deepEqual(pixel(square, Math.floor(squareWidth / 2), Math.floor(squareWidth / 2)), blue);
+  assert.deepEqual(pixel(combined, wideWidth - 1, Math.floor(wideHeight / 2)), red);
+  assert.deepEqual(pixel(combined, wideWidth, Math.floor(wideHeight / 2)), blue);
+}
+
+test('WeChat size generates a wide cover then uses it as a style reference for the square cover', (t) => {
+  const { dir, run } = fixture(t, [wideResponse, squareResponse]);
+  const res = run([...wideArgs, ...squareArgs]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.requests.length, 2);
+  const [wide, square] = res.requests;
+  assertRequest(wide, 'generations', '2048x880', widePrompt, squarePrompt);
+  assert.ok(!wide.body.images?.length);
+  assertRequest(square, 'edits', '2048x2048', squarePrompt, widePrompt);
+  const reference = PNG.sync.read(referenceBytes(square));
+  assert.equal(reference.width, 2048);
+  assert.equal(reference.height, 872);
+  assert.deepEqual(pixel(reference, 1024, 436), red);
+  assertCovers(path.join(dir, 'pair'));
+});
+
+test('WeChat size rejects either missing prompt before requesting an image', (t) => {
+  const { run } = fixture(t);
+  for (const [args, missing] of [[wideArgs, '--square-prompt'], [squareArgs, '--wide-prompt']]) {
+    const res = run(args);
+    assert.equal(res.status, 1, res.stderr);
+    assert.ok(res.stderr.includes(missing), res.stderr);
+    assert.deepEqual(res.requests, []);
+  }
+});
+
+test('WeChat size detects each output collision before requesting an image', (t) => {
+  const { dir, run } = fixture(t);
+  const pair = path.join(dir, 'pair');
+  mkdirSync(pair);
+  for (const filename of filenames) {
+    const existing = path.join(pair, filename);
+    writeFileSync(existing, 'existing file');
+    const res = run([...wideArgs, ...squareArgs]);
+    assert.equal(res.status, 1, res.stderr);
+    assert.deepEqual(res.requests, []);
+    assert.equal(readFileSync(existing, 'utf8'), 'existing file');
+    rmSync(existing);
+  }
+});
+
+test('a failed square request leaves the wide output and sends no retry', (t) => {
+  const { dir, run } = fixture(t, [
+    { url: gateway + 'generations', link: wideLink },
+    { url: gateway + 'edits', status: 503 },
+  ]);
+  const res = run([...wideArgs, ...squareArgs]);
+  assert.equal(res.status, 1, res.stderr);
+  assert.deepEqual(res.requests.map(({ url }) => url), [gateway + 'generations', gateway + 'edits']);
+  const pair = path.join(dir, 'pair');
+  assert.deepEqual(JSON.parse(res.stdout), {
+    wide: path.join(pair, filenames[0]), wideSize: '2048x872', wideUrl: wideLink, incomplete: true,
+  });
+  const wide = readPng(pair, filenames[0], 2048, 872);
+  assert.deepEqual(pixel(wide, 1024, 436), red);
+  assert.equal(existsSync(path.join(pair, filenames[1])), false);
+  assert.equal(existsSync(path.join(pair, filenames[2])), false);
+});
+
+test('smaller images retain native pixels and explicit quality and format apply to both covers', (t) => {
+  const { dir, run } = fixture(t, coverResponses(1888, 800, 1024));
+  const res = run([...wideArgs, ...squareArgs, '--quality', 'medium', '--response-format', 'b64_json']);
+  assert.equal(res.status, 0, res.stderr);
+  for (const { body } of res.requests) {
+    assert.equal(body.quality, 'medium');
+    assert.equal(body.response_format, 'b64_json');
+  }
+  const output = JSON.parse(res.stdout);
+  assert.equal(output.wideSize, '1880x800');
+  assert.equal(output.squareSize, '1024x1024');
+  assert.equal(output.size, '2680x800');
+  readPng(path.join(dir, 'pair'), filenames[2], 2680, 800);
+});
+
+test('WeChat size resumes with an existing wide PNG and requests only an edit', (t) => {
+  const { dir, run } = fixture(t, [squareResponse]);
+  const input = solidPng(2048, 872, red);
+  const source = path.join(dir, 'existing-wide.png');
+  writeFileSync(source, input);
+  const res = run(['--reuse-wide', 'existing-wide.png', ...squareArgs], './pair2');
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.requests.length, 1);
+  assertRequest(res.requests[0], 'edits', '2048x2048', squarePrompt, widePrompt);
+  const reference = PNG.sync.read(referenceBytes(res.requests[0]));
+  assert.equal(reference.width, 2048);
+  assert.equal(reference.height, 872);
+  assert.deepEqual(pixel(reference, 1024, 436), red);
+  assert.deepEqual(readFileSync(source), input);
+  assert.deepEqual(readFileSync(path.join(dir, 'pair2', filenames[0])), input);
+  assertCovers(path.join(dir, 'pair2'));
+});
+
+test('a theme alone is enough and --out names the combined image', (t) => {
+  const { dir, run } = fixture(t, [wideResponse, squareResponse]);
+  const res = run(['--prompt', '春茶上市', '--out', 'tea.png'], '', '');
+  assert.equal(res.status, 0, res.stderr);
+  const output = JSON.parse(res.stdout);
+  assert.equal(output.path, path.join(dir, 'tea.png'));
+  assert.equal(output.size, '2920x872');
+  assert.equal(output.wideSize, '2048x872');
+  assert.equal(output.squareSize, '2048x2048');
+  assert.equal(output.wideUrl, undefined);
+  assert.equal(output.squareUrl, undefined);
+  assert.deepEqual(res.downloads, []);
+  assert.equal(res.requests.length, 2);
+  for (const { body } of res.requests) {
+    assert.ok(body.prompt.includes('春茶上市'));
+    assert.equal(body.model, 'gpt-image-2.6-sunburst');
+  }
+  readPng(dir, 'tea-wide.png', 2048, 872);
+  readPng(dir, 'tea-square.png', 2048, 2048);
+  readPng(dir, 'tea.png', 2920, 872);
+});
+
+for (const [tier, wideWidth, wideHeight, squareWidth] of [
+  ['1k', 1024, 448, 1024],
+  ['4k', 3840, 1648, 2160],
+]) {
+  test('WeChat size accepts the explicit ' + tier + ' tier', (t) => {
+    const { dir, run } = fixture(t, coverResponses(wideWidth, wideHeight, squareWidth));
+    const res = run([...wideArgs, ...squareArgs, '--resolution', tier], tier);
+    assert.equal(res.status, 0, res.stderr);
+    assert.deepEqual(res.requests.map(({ body }) => body.size), [
+      wideWidth + 'x' + wideHeight, squareWidth + 'x' + squareWidth,
+    ]);
+    for (const { body } of res.requests) assert.equal(body.quality, quality);
+    assertCovers(path.join(dir, tier), tier);
+  });
+}
+
+test('changing only the wide cover preserves the square and keeps it on the right', (t) => {
+  const { dir, run } = fixture(t, [{ ...wideResponse, url: gateway + 'edits' }]);
+  writeFileSync(path.join(dir, 'square.png'), Buffer.from(squareResponse.png, 'base64'));
+  const res = run(['--reuse-square', 'square.png', ...wideArgs]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.requests.length, 1);
+  assertRequest(res.requests[0], 'edits', '2048x880', widePrompt, squarePrompt);
+  const ref = PNG.sync.read(referenceBytes(res.requests[0]));
+  assert.equal(ref.width, 2048);
+  assert.deepEqual(pixel(ref, 4, 4), blue);
+  assertCovers(path.join(dir, 'pair'));
+});
+
+test('URL-only responses are downloaded without credentials and original references stay ordered', (t) => {
+  const { dir, run } = fixture(t, [
+    { url: gateway + 'edits', link: wideLink },
+    { url: gateway + 'edits', link: squareLink },
+  ]);
+  const ref = 'https://images.example.test/brand.png';
+  const res = run([...wideArgs, ...squareArgs, '--image', ref]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepEqual(res.downloads, [wideLink, squareLink]);
+  const output = JSON.parse(res.stdout);
+  assert.equal(output.wideUrl, wideLink);
+  assert.equal(output.squareUrl, squareLink);
+  assert.equal(output.url, undefined);
+  assert.equal(output.size, '2920x872');
+  assert.deepEqual(res.requests[0].body.images, [{ image_url: ref }]);
+  assert.match(res.requests[1].body.images[0].image_url, /^data:image\/png;base64,/);
+  assert.deepEqual(res.requests[1].body.images.slice(1), [{ image_url: ref }]);
+  assertCovers(path.join(dir, 'pair'));
+});

@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { lstat, mkdir, open, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
+import { decodePng, maxPngBytes, pngSignature, savePng } from './png.mjs';
 import { parse as parseToml } from './vendor/smol-toml.cjs';
 
 const gateway = 'https://api.dwchainless.com/v1/images/';
 const defaultModel = 'gpt-image-2.6-sunburst';
 const codexHome = process.env.CODEX_HOME || path.join(homedir(), '.codex');
-const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function usableKey(value) {
   const key = typeof value === 'string' ? value.trim() : '';
@@ -139,6 +139,12 @@ async function main() {
       model: { type: 'string' },
       size: { type: 'string' },
       resolution: { type: 'string' },
+      style: { type: 'string' },
+      'wide-prompt': { type: 'string' },
+      'square-prompt': { type: 'string' },
+      'reuse-wide': { type: 'string' },
+      'reuse-square': { type: 'string' },
+      'out-dir': { type: 'string' },
       quality: { type: 'string' },
       'response-format': { type: 'string' },
       out: { type: 'string' },
@@ -159,13 +165,6 @@ async function main() {
     console.log(`离线检查通过，凭据来源为 ${credentials.source}。`);
     return;
   }
-  const editing = values.image.length > 0;
-  const prompt =
-    values.prompt?.trim() ||
-    (editing ? '根据参考图生成一张新图，保留主体和主要构图。' : '');
-  if (!prompt) throw new Error('请通过 --prompt 描述想生成的图片。');
-
-  const dimensions = imageSize(values.size, values.resolution);
   if (
     values.quality !== undefined &&
     ![
@@ -190,40 +189,65 @@ async function main() {
   if (!Number.isInteger(apiTimeout) || apiTimeout < 1 || apiTimeout > 3600)
     throw new Error('--timeout 须为 1 到 3600 秒。该超时只限制 SimiRouter 请求。');
   const model = values.model || process.env.IMAGE_GEN_MODEL || defaultModel;
-  // Other models may not accept response_format; preserve their native default.
-  const effectiveResponseFormat = responseFormat ?? (model === defaultModel
-    ? (values.out ? 'b64_json' : 'url') : undefined);
-
-  let output;
-  if (effectiveResponseFormat !== 'url' || values.out) {
-    output = path.resolve(
-      values.out || 'generated-image-' + Date.now() + '.png'
-    );
-    if (path.extname(output).toLowerCase() !== '.png')
-      throw new Error('请选择 .png 输出路径。');
-    if (!(await stat(path.dirname(output))).isDirectory())
-      throw new Error('请选择已有的输出目录。');
-    try {
-      await lstat(output);
-      throw new Error('输出文件已存在，请换一个文件名。');
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }
-  const body = {
+  const isWechat = ['wechat', '公众号双封面'].includes(values.size?.trim().toLowerCase());
+  const settings = {
     model,
-    prompt,
-    ...dimensions,
     n: 1,
     output_format: 'png',
-    ...(values.quality !== undefined && { quality: values.quality }),
-    response_format: effectiveResponseFormat,
+    quality: values.quality ?? 'high',
+    response_format: responseFormat ?? 'url',
   };
-  if (editing) {
+  if (isWechat) {
+    const { wechatCover } = await import('./wechat-cover.mjs');
+    const references = await Promise.all(values.image.map(reference));
+    const result = await wechatCover(values, async (prompt, size, styleImage) => {
+      const started = performance.now();
+      const images = [...references];
+      if (styleImage) images.unshift('data:image/png;base64,' + styleImage.toString('base64'));
+      const body = { ...settings, prompt, size };
+      if (images.length) body.images = images.map(image_url => ({ image_url }));
+      return requestImage(body, credentials, apiTimeout, started);
+    });
+    console.log(JSON.stringify(result));
+    return;
+  }
+  if (['style', 'wide-prompt', 'square-prompt', 'reuse-wide', 'reuse-square', 'out-dir']
+    .some(key => values[key] !== undefined))
+    throw new Error('公众号双封面参数须配合 --size wechat 使用。');
+  const prompt = values.prompt?.trim() ||
+    (values.image.length ? '根据参考图生成一张新图，保留主体和主要构图。' : '');
+  if (!prompt) throw new Error('请通过 --prompt 描述想生成的图片。');
+  const dimensions = imageSize(values.size, values.resolution);
+  const output = path.resolve(
+    values.out || 'generated-image-' + Date.now() + '.png'
+  );
+  if (path.extname(output).toLowerCase() !== '.png')
+    throw new Error('请选择 .png 输出路径。');
+  if (!(await stat(path.dirname(output))).isDirectory())
+    throw new Error('请选择已有的输出目录。');
+  try {
+    await lstat(output);
+    throw new Error('输出文件已存在，请换一个文件名。');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const body = { ...settings, prompt, ...dimensions };
+  if (values.image.length) {
     body.images = [];
     for (const image of values.image)
       body.images.push({ image_url: await reference(image) });
   }
+  const { bytes, png, url } = await requestImage(body, credentials, apiTimeout, taskStarted);
+  try {
+    await savePng(output, bytes);
+  } catch (error) {
+    error.url = url;
+    throw error;
+  }
+  console.log(JSON.stringify({ path: output, size: png.width + 'x' + png.height, url }));
+}
+
+async function requestImage(body, credentials, apiTimeout, taskStarted) {
   const payload = JSON.stringify(body);
   const apiStarted = performance.now();
   if (apiStarted - taskStarted >= 60_000)
@@ -232,7 +256,7 @@ async function main() {
   let response;
   let raw;
   try {
-    response = await fetch(gateway + (editing ? 'edits' : 'generations'), {
+    response = await fetch(gateway + (body.images ? 'edits' : 'generations'), {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(apiTimeout * 1000),
@@ -257,61 +281,80 @@ async function main() {
     );
   }
   const result = JSON.parse(raw);
-  function logTiming() {
-    const apiMs = apiFinished - apiStarted;
-    const localMs = performance.now() - taskStarted - apiMs;
-    process.stderr.write(`[耗时] API ${(apiMs / 1000).toFixed(3)} 秒，本地处理 ${(localMs / 1000).toFixed(3)} 秒。\n`);
-  }
   const image = result?.data?.[0];
   if (result?.error || image?.error || !image)
     throw new Error('响应缺少最终图片，请核对使用日志。');
-  if (image.url && (effectiveResponseFormat === 'url' || !image.b64_json)) {
-    const dimensions = [image.width, image.height];
-    const reportedSize = dimensions.every(
-      (n) => Number.isSafeInteger(n) && n > 0
-    )
-      ? dimensions.join('x')
-      : [image.size, result.size].find(
-          (s) => typeof s === 'string' && /^[1-9]\d*x[1-9]\d*$/.test(s)
-        );
-    console.log(
-      JSON.stringify({ url: httpsImage(image.url), size: reportedSize })
-    );
-    logTiming();
-    return;
-  }
-  if (typeof image.b64_json !== 'string') throw new Error('响应缺少图片数据。');
-  const bytes = Buffer.from(image.b64_json, 'base64');
-  if (
-    bytes.length < 45 ||
-    !bytes.subarray(0, 8).equals(pngSignature) ||
-    bytes.toString('ascii', 12, 16) !== 'IHDR' ||
-    bytes.toString('ascii', bytes.length - 8, bytes.length - 4) !== 'IEND'
-  )
-    throw new Error('响应中的 PNG 数据不完整。');
-  // Some channels return PNG data even if the request asked for a URL.
-  output ??= path.resolve('generated-image-' + Date.now() + '.png');
-  const file = await open(output, 'wx', 0o600);
+
+  // Use only this POST's response, even if the CDN or the local write fails.
+  let downloadMs = 0;
+  let url;
+  const inline = typeof image.b64_json === 'string' && image.b64_json;
   try {
-    try {
-      await file.writeFile(bytes);
-    } finally {
-      await file.close();
+    if (image.url) {
+      try {
+        url = httpsImage(image.url);
+      } catch (error) {
+        if (!inline) throw error;
+      }
     }
+    if (url && (body.response_format === 'url' || !inline)) {
+      const started = performance.now();
+      try {
+        const bytes = await downloadPng(url);
+        downloadMs = performance.now() - started;
+        return { bytes, png: decodePng(bytes), url };
+      } catch {
+        downloadMs ||= performance.now() - started;
+        if (!inline) throw new Error('图片已生成，但下载或校验失败。请使用返回的链接重新下载，勿重复生成。');
+        console.error('[SimiRouter] 下载或校验失败，改用同一响应中的 Base64 图片。');
+      }
+    }
+    if (!inline) throw new Error('响应缺少图片数据。');
+    const bytes = Buffer.from(inline, 'base64');
+    return { bytes, png: decodePng(bytes), url };
   } catch (error) {
-    await unlink(output);
+    error.url = url;
     throw error;
+  } finally {
+    const apiMs = apiFinished - apiStarted;
+    const localMs = performance.now() - taskStarted - apiMs - downloadMs;
+    const seconds = ms => (ms / 1000).toFixed(3);
+    console.error('[耗时] API ' + seconds(apiMs) + ' 秒，下载 ' + seconds(downloadMs) +
+      ' 秒，本地处理 ' + seconds(localMs) + ' 秒。');
   }
-  console.log(
-    JSON.stringify({
-      path: output,
-      size: bytes.readUInt32BE(16) + 'x' + bytes.readUInt32BE(20),
-    })
-  );
-  logTiming();
+}
+
+// Never forward gateway credentials. Validate every redirect before following it.
+async function downloadPng(url) {
+  const signal = AbortSignal.timeout(120_000);
+  for (let redirects = 0; redirects <= 3; redirects++) {
+    const response = await fetch(url, { method: 'GET', redirect: 'manual', credentials: 'omit', signal });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      const target = response.headers.get('location');
+      if (!target) throw new Error('图片跳转缺少地址。');
+      url = httpsImage(new URL(target, url));
+      continue;
+    }
+    if (!response.ok || !response.body || Number(response.headers.get('content-length')) > maxPngBytes) {
+      await response.body?.cancel();
+      throw new Error('无法下载图片或文件过大。');
+    }
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of response.body) {
+      total += chunk.length;
+      if (total > maxPngBytes) throw new Error('图片下载超过 64 MB。');
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks, total);
+  }
+  throw new Error('图片链接跳转次数过多。');
 }
 
 main().catch((error) => {
+  if (error.url || error.partial)
+    console.log(JSON.stringify({ ...error.partial, url: error.url, incomplete: true }));
   if (error.name === 'TimeoutError')
     console.error('请求超时，请先查 SimiRouter 使用日志。');
   else if (error.code?.startsWith('ERR_PARSE_ARGS'))

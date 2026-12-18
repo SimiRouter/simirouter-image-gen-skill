@@ -8,7 +8,7 @@
 
 1. 确认有 Node.js 20 或更高版本。从仓库的 `main` 分支获取最新的 `simirouter-image-gen.zip`，解压到临时目录。也可以直接使用仓库中的源码。
 2. 首次安装时，将 `simirouter-image-gen` 文件夹放到客户端的 skills 目录。Codex 默认使用 `~/.codex/skills/`，设置了 `CODEX_HOME` 时使用其下的 `skills/`。从源码安装时将技能文件夹命名为 `simirouter-image-gen`。
-3. 升级时找到已安装的同名技能，在原目录更新 `SKILL.md`、随包文档和完整的 `scripts/`（含 `vendor/`）。保留用户自定义内容和现有密钥配置，避免创建嵌套目录或第二份技能。
+3. 升级时找到已安装的同名技能，在原目录更新 `SKILL.md`、随包文档、`examples/` 和完整的 `scripts/`（含 `vendor/`）。保留用户自定义内容和现有密钥配置，避免创建嵌套目录或第二份技能。
 4. 安装或升级后自动在技能目录执行 `node scripts/image-gen.mjs --check`。只运行这次离线检查，不试生成、不显示配置原文，不要求用户手动授权或复制密钥。检查通过后告知已就绪。若客户端尚未发现新版本，刷新技能列表或开启新会话。
 5. 以后用户要求生图、编辑图片或用参考图生成新图时，按 [SKILL.md](./SKILL.md) 调用脚本。用户另有指定时遵从其选择。
 
@@ -44,4 +44,4 @@ $env:IMAGE_GEN_API_KEY = [System.Net.NetworkCredential]::new('', $secret).Passwo
 Remove-Variable secret
 ```
 
-脚本随包附带 [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) 用于本地读取 TOML，许可证保留在 [解析器文件](./scripts/vendor/smol-toml.cjs) 开头。无需额外安装依赖。
+脚本随包附带 [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) 用于读取 TOML，以及 [pngjs 7.0.0](https://www.npmjs.com/package/pngjs/v/7.0.0) 的同步 PNG 编解码器用于本地拼接双封面。许可证保留在 [TOML 解析器](./scripts/vendor/smol-toml.cjs) 和 [PNG 编解码器](./scripts/vendor/pngjs.cjs) 开头。无需额外安装依赖。
