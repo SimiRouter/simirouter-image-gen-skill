@@ -362,3 +362,7 @@ node scripts/image-gen.mjs --prompt "咖啡海报，顶部留白" --size 1536x20
 `--count 3` 会依次生成三个独立版本，单次可选 1～12，默认 1。普通图片预计三次请求，三套完整双封面六次，有固定方图时配合 `--reuse-square` 只需三次。可先用 `--dry-run` 查看数量。各版需求不同请分别指定提示词。自定义文件名加序号，双封面指定目录时每套进入独立子目录。
 
 失败后立即停止，返回已完成的 `results`、从 1 开始的失败序号 `failedIndex` 和未开始的数量 `notStarted`。先确认失败项计费与下载情况，再按需要另选新位置补剩余版本。
+
+### 版本和发布
+
+用 `node scripts/image-gen.mjs --version` 或同平台启动器的 `--version` 查看版本。维护者可用 `python tools/package.py` 重建 ZIP，脚本会检查安装包内容、CRC、版本和 36 种画风。终端用户无需 Python，Python 仅用于维护者的发布检查。

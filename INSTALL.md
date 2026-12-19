@@ -66,3 +66,7 @@ Remove-Variable secret
 ## 网关报错
 
 400 先检查参数和参考图，401、403 核对凭据来源及模型权限，429 检查频率和额度。服务提供的等待时间、请求 ID 可用于核对记录。网络中断、超时或上游异常时先查使用日志。脚本不会自动重发生成请求。
+
+## 发布包
+
+维护者在仓库根目录运行 `python tools/package.py` 会在隔离目录生成并校验 `simirouter-image-gen.zip`，不包含用户的 `history/`、本机配置或密钥。发布前再运行 `python tools/package.py --check`。这一步需要维护者已有 Node.js，终端用户不需要。受限 Windows x64 机器可用 `python tools/package.py --portable-win-x64 <含 node.exe 和 LICENSE 的目录>` 生成独立便携包，包内运行时来自 Node.js 官方发布物并按 SHA-256 校验。
