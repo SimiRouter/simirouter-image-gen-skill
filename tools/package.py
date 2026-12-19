@@ -123,25 +123,30 @@ def smoke_test(archive, portable):
                 raise ValueError("Archive smoke test needs Node.js on this build machine")
             command = [node, str(skill / "scripts/image-gen.mjs")]
 
-        def run(option):
+        def run(*options):
             result = subprocess.run(
-                [*command, option], cwd=work, env=env, check=True,
+                [*command, *options], cwd=work, env=env, check=True,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30
             )
             return result.stdout.decode("utf-8").strip()
 
-        version = json.loads((skill / "version.json").read_text(encoding="utf-8"))["version"]
-        printed = run("--version")
-        try:
-            payload = json.loads(printed)
-        except json.JSONDecodeError:
-            payload = printed
-        actual = payload.get("version") if isinstance(payload, dict) else payload
-        if not isinstance(actual, str) or version not in actual.split() + [actual.removeprefix("v")]:
-            raise ValueError(f"Archive version output does not match version.json: {printed}")
+        version = json.loads((skill / "version.json").read_text(encoding="utf-8"))
+        payload = json.loads(run("--version"))
+        if payload != version:
+            raise ValueError("Archive version output does not match version.json")
         styles = json.loads(run("--list-styles"))
-        if not isinstance(styles.get("styles"), dict) or len(styles["styles"]) < 36:
+        if not isinstance(styles.get("styles"), dict) or len(styles["styles"]) != payload["stylePresets"]:
             raise ValueError("Archive returned an incomplete style catalog")
+        if len(styles.get("fonts", {})) != payload["fontPresets"]:
+            raise ValueError("Archive returned an incomplete font catalog")
+        plan = json.loads(run("--size", "wechat", "--prompt", "春茶", "--dry-run"))
+        if plan["expectedRequests"] != 2 or plan["sentRequests"] or (work / "history").exists():
+            raise ValueError("Cover preview did not stay offline")
+        if "春茶" not in plan["requests"][0]["prompt"]:
+            raise ValueError("The launcher did not preserve the Chinese prompt")
+        cards = json.loads(run("--style-cards", "电影感,透明水彩", "--out-dir", "sample cards"))
+        if len(cards["paths"]) != 2 or not all(Path(p).is_file() for p in cards["paths"]):
+            raise ValueError("Style preview export failed")
 
 
 def main():
@@ -154,7 +159,12 @@ def main():
     name = "simirouter-image-gen"
     if args.portable_win_x64:
         name += "-win-x64-portable"
-    output = args.output or ROOT / (name + ".zip")
+    folder = ROOT / "release" if args.portable_win_x64 else ROOT
+    output = args.output or folder / (name + ".zip")
+    if output.suffix.lower() != ".zip":
+        parser.error("Choose a .zip destination")
+    if args.portable_win_x64 and output.resolve() == (ROOT / "simirouter-image-gen.zip").resolve():
+        parser.error("Use a separate destination for the Windows portable package")
 
     try:
         entries = contents(args.portable_win_x64)

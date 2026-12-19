@@ -10,7 +10,7 @@
 帮我从 https://github.com/SimiRouter/simirouter-image-gen-skill 安装并默认使用 SimiRouter 生图 Skill。
 ```
 
-**无需预装 Node.js 或 npm。** 启动器优先使用本地运行时，首次缺少时从 Node.js 官网下载并核验便携版到用户缓存。不会修改系统 PATH。网络受限时可使用含运行时的便携包，详见 [安装说明](./INSTALL.md)。
+**无需预装 Node.js 或 npm。** Windows x64 便携包自带运行时，解压后可直接运行 `./runtime/node.exe ./scripts/image-gen.mjs --version`。通用包使用[平台启动器](#直接运行脚本可选)。 启动器优先使用本地运行时，首次缺少时从 Node.js 官网下载并核验便携版到用户缓存。不会修改系统 PATH。网络受限时可使用含运行时的便携包，详见 [安装说明](./INSTALL.md)。
 
 如果 Codex 已经在用 SimiRouter，Skill 会自动复用当前渠道的密钥。运行时就绪后只做离线凭据检查，不生成图片，也不扣费。只有找不到可用密钥时，才会提示设置 `IMAGE_GEN_API_KEY`。
 

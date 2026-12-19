@@ -69,4 +69,4 @@ Remove-Variable secret
 
 ## 发布包
 
-维护者在仓库根目录运行 `python tools/package.py` 会在隔离目录生成并校验 `simirouter-image-gen.zip`，不包含用户的 `history/`、本机配置或密钥。发布前再运行 `python tools/package.py --check`。这一步需要维护者已有 Node.js，终端用户不需要。受限 Windows x64 机器可用 `python tools/package.py --portable-win-x64 <含 node.exe 和 LICENSE 的目录>` 生成独立便携包，包内运行时来自 Node.js 官方发布物并按 SHA-256 校验。
+打包工具只供维护者使用，需要 Git、Python 3.9+ 和 Node.js。维护者在仓库根目录运行 `python tools/package.py` 会在隔离目录生成并校验 `simirouter-image-gen.zip`，不包含用户的 `history/`、本机配置或密钥。发布前再运行 `python tools/package.py --check`。这一步需要维护者已有 Node.js，终端用户不需要。受限 Windows x64 机器可用 `python tools/package.py --portable-win-x64 <含 node.exe 和 LICENSE 的目录>` 生成独立便携包 `release/simirouter-image-gen-win-x64-portable.zip`，包内运行时来自 Node.js 官方发布物并按 SHA-256 校验。
