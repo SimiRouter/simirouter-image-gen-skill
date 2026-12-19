@@ -337,7 +337,8 @@ async function main() {
     response_format: responseFormat ?? 'url',
   };
   if (isWechat) {
-    const { wechatCover } = await import('./wechat-cover.mjs');
+    const { wechatCover, prepareCover } = await import('./wechat-cover.mjs');
+    const prepared = await prepareCover(values);
     const references = await Promise.all(values.image.map(async file => (await reference(file)).image_url));
     const generate = async (prompt, size, styleImage, original) => {
       const started = performance.now();
@@ -352,7 +353,8 @@ async function main() {
       ...values, out: numbered(values.out, i, count),
       'out-dir': count > 1 && values['out-dir'] ? path.join(values['out-dir'], String(i + 1)) : values['out-dir'],
     }));
-    const plans = await Promise.all(items.map(item => wechatCover({ ...item, 'plan-only': true })));
+    const plans = await Promise.all(items.map(item =>
+      wechatCover({ ...item, 'plan-only': true }, null, settings, null, prepared)));
     if (preview) {
       showPlan({ requests: plans.flatMap(p => p.requests),
         outputs: count === 1 ? plans[0].outputs : plans.map(p => p.outputs) }, settings);
@@ -360,7 +362,7 @@ async function main() {
     }
     for (const plan of plans) await mkdir(path.dirname(plan.outputs.combined), { recursive: true });
     await sequence(plans.flatMap(plan => Object.values(plan.outputs)), items,
-      (item, index) => wechatCover(item, generate, settings, plans[index].outputs));
+      (item, index) => wechatCover(item, generate, settings, plans[index].outputs, prepared));
     return;
   }
   if (coverOptions.some(key => values[key] !== undefined))

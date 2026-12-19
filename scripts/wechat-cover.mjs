@@ -201,26 +201,35 @@ async function readPanel(file, side, panel) {
   return { bytes, png };
 }
 
-export async function wechatCover(values, generate, settings, reservedPaths) {
+export async function prepareCover(values) {
   const panels = coverPanels(values.resolution?.trim().toLowerCase() ?? '2k');
-  const offline = Boolean(values['reuse-wide'] && values['reuse-square']);
   const text = coverText(values);
   const order = values['reuse-square'] ? ['square', 'wide'] : ['wide', 'square'];
+  const edited = order[1];
+  const input = values['edit-' + edited];
+  const original = input ? (await readPanel(input, edited, panels[edited])).bytes : undefined;
+  const reused = {};
+  for (const side of order) {
+    const file = values['reuse-' + side];
+    if (file) reused[side] = await readPanel(file, side, panels[side]);
+  }
+  return { panels, order, original, reused, text };
+}
+
+export async function wechatCover(values, generate, settings, reservedPaths, prepared) {
+  const { panels, order, original, reused, text } = prepared ?? await prepareCover(values);
+  const offline = Boolean(values['reuse-wide'] && values['reuse-square']);
   const prompts = {};
   for (const side of order) {
     if (!values['reuse-' + side])
       prompts[side] = brief(values, side, side === order[1], panels, text);
   }
-  const edited = order[1];
-  const input = values['edit-' + edited];
-  const original = input ? (await readPanel(input, edited, panels[edited])).bytes : undefined;
   const paths = reservedPaths ?? outputPaths(values);
   if (values['dry-run'] || values['plan-only']) {
     const requests = [];
     for (const side of order) {
       const reuse = values['reuse-' + side];
       if (reuse) {
-        await readPanel(reuse, side, panels[side]);
         if (offline) paths[side] = path.resolve(reuse);
       } else {
         const referenceCount = values.image.length + Number(side === order[1]) + Number(Boolean(original));
@@ -245,7 +254,7 @@ export async function wechatCover(values, generate, settings, reservedPaths) {
       const panel = panels[side];
       let bytes;
       if (reuse) {
-        const input = await readPanel(reuse, side, panel);
+        const input = reused[side];
         bytes = input.bytes;
         images[side] = input.png;
       } else {
