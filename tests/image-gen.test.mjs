@@ -667,3 +667,26 @@ test('history saves only reusable settings, respects opt-out and cannot trigger 
   assert.doesNotMatch(readFileSync(edit.history,'utf8'),/signature|example\.com/);
   assert.equal(run(['--from-history',edit.history,'--dry-run'],'').status,1);
 });
+
+test('batch preflights every path, sends one request at a time and stops at first uncertainty', t => {
+  const {dir,run} = fixture(t,`
+    globalThis.n = (globalThis.n ?? 0) + 1;
+    assert.equal(JSON.parse(init.body).n,1);
+    if (globalThis.n > 2) process.abort();
+    if (globalThis.n === 2) return new Response('busy',{status:503});
+    return Response.json({data:[{b64_json:'${png}'}]});
+  `);
+  const args = ['--count','3','--prompt','春茶','--out','tea.png'];
+  assert.equal(JSON.parse(run([...args,'--dry-run'],'').stdout).expectedRequests,3);
+  const result = run(args);
+  assert.equal(result.status,1);
+  const partial = JSON.parse(result.stdout);
+  assert.equal(partial.failedIndex,2);
+  assert.equal(partial.notStarted,1);
+  assert.equal(partial.results.length,1);
+  assert.ok(existsSync(path.join(dir,'tea-01.png')));
+  assert.ok(!existsSync(path.join(dir,'tea-03.png.simirouter-lock')));
+  writeFileSync(path.join(dir,'batch-03.png'),'old');
+  assert.doesNotMatch(run([...args.slice(0,-1),'batch.png']).stderr,/开始请求/);
+  assert.doesNotMatch(run(['--count','0','--prompt','poster']).stderr,/开始请求/);
+});

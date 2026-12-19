@@ -199,7 +199,7 @@ async function readPanel(file, side, panel) {
   return { bytes, png };
 }
 
-export async function wechatCover(values, generate, settings) {
+export async function wechatCover(values, generate, settings, reservedPaths) {
   const panels = coverPanels(values.resolution?.trim().toLowerCase() ?? '2k');
   const offline = Boolean(values['reuse-wide'] && values['reuse-square']);
   const text = coverText(values);
@@ -212,8 +212,8 @@ export async function wechatCover(values, generate, settings) {
   const edited = order[1];
   const input = values['edit-' + edited];
   const original = input ? (await readPanel(input, edited, panels[edited])).bytes : undefined;
-  const paths = outputPaths(values);
-  if (values['dry-run']) {
+  const paths = reservedPaths ?? outputPaths(values);
+  if (values['dry-run'] || values['plan-only']) {
     const requests = [];
     for (const side of order) {
       const reuse = values['reuse-' + side];
@@ -231,7 +231,7 @@ export async function wechatCover(values, generate, settings) {
   const dir = path.dirname(paths.combined);
   await mkdir(dir, { recursive: true });
   await access(dir, constants.W_OK);
-  const release = await reserveOutputs(offline ? [paths.combined] : Object.values(paths));
+  const release = reservedPaths ? null : await reserveOutputs(offline ? [paths.combined] : Object.values(paths));
   const images = {};
   const result = {};
   const inputs = { ...values, ...values.retained, size: 'wechat', resolution: values.resolution ?? '2k' };
@@ -269,6 +269,6 @@ export async function wechatCover(values, generate, settings) {
     if (Object.keys(result).length) error.partial = result;
     throw error;
   } finally {
-    await release();
+    await release?.();
   }
 }

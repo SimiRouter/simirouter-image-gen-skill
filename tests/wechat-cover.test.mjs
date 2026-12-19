@@ -474,3 +474,19 @@ test('editing one cover uses the previous panel first, keeps its copy, tier and 
   assert.equal(bad.status,1);
   assert.deepEqual(bad.requests,[]);
 });
+
+test('batch cover variants keep one square across independent output folders', t => {
+  const wide = {url:gateway+'edits',png:solidPng(1024,448,red).toString('base64')};
+  const {dir,run} = fixture(t,[wide,wide]);
+  writeFileSync(path.join(dir,'s.png'),solidPng(1024,1024,blue));
+  const args = ['--count','2','--reuse-square','s.png','--wide-prompt','水彩海边','--resolution','1k'];
+  const plan = JSON.parse(run([...args,'--dry-run']).stdout);
+  assert.equal(plan.expectedRequests,2);
+  const res = run(args);
+  assert.equal(res.status,0,res.stderr);
+  assert.equal(res.requests.length,2);
+  const {results} = JSON.parse(res.stdout);
+  assert.equal(results.length,2);
+  assert.notEqual(results[0].path,results[1].path);
+  assert.deepEqual(readFileSync(results[0].square),readFileSync(results[1].square));
+});

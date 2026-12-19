@@ -180,6 +180,7 @@ async function main() {
   const taskStarted = performance.now();
   const { values } = parseArgs({
     options: {
+      count: { type: 'string' },
       'list-history': { type: 'boolean' },
       'no-history': { type: 'boolean' },
       'from-history': { type: 'string' },
@@ -294,6 +295,9 @@ async function main() {
   if (roles && (roles.length !== values.image.length || roles.some(role => !role.trim())))
     throw new Error('每张 --image 须按顺序对应一个非空 --image-role。');
   if (roles && mode === 'original') throw new Error('原样模式请在提示词中直接说明参考图分工。');
+  if (values.count !== undefined && !/^(?:[1-9]|1[0-2])$/.test(values.count))
+    throw new Error('--count 须为 1 到 12 的整数。');
+  const count = Number(values.count ?? 1);
   const settings = {
     model,
     n: 1,
@@ -304,7 +308,7 @@ async function main() {
   if (isWechat) {
     const { wechatCover } = await import('./wechat-cover.mjs');
     const references = await Promise.all(values.image.map(async file => (await reference(file)).image_url));
-    const result = await wechatCover(values, async (prompt, size, styleImage, original) => {
+    const generate = async (prompt, size, styleImage, original) => {
       const started = performance.now();
       const images = [...references];
       if (styleImage) images.unshift('data:image/png;base64,' + styleImage.toString('base64'));
@@ -312,9 +316,20 @@ async function main() {
       const body = { ...settings, prompt, size };
       if (images.length) body.images = images.map(image_url => ({ image_url }));
       return requestImage(body, credentials, apiTimeout, started);
-    }, settings);
-    if (preview) showPlan(result, settings);
-    else console.log(JSON.stringify(result));
+    };
+    const items = Array.from({ length: count }, (_, i) => ({
+      ...values, out: numbered(values.out, i, count),
+      'out-dir': count > 1 && values['out-dir'] ? path.join(values['out-dir'], String(i + 1)) : values['out-dir'],
+    }));
+    const plans = await Promise.all(items.map(item => wechatCover({ ...item, 'plan-only': true })));
+    if (preview) {
+      showPlan({ requests: plans.flatMap(p => p.requests),
+        outputs: count === 1 ? plans[0].outputs : plans.map(p => p.outputs) }, settings);
+      return;
+    }
+    for (const plan of plans) await mkdir(path.dirname(plan.outputs.combined), { recursive: true });
+    await sequence(plans.flatMap(plan => Object.values(plan.outputs)), items,
+      (item, index) => wechatCover(item, generate, settings, plans[index].outputs));
     return;
   }
   if (coverOptions.some(key => values[key] !== undefined))
@@ -330,20 +345,21 @@ async function main() {
     images.push({ image_url: input.image_url });
   }
   const dimensions = imageSize(values.size ?? ratio, values.resolution);
-  const output = await singleOutput(values.out, preview);
+  const outputs = [];
+  for (let index = 0; index < count; index++)
+    outputs.push(await singleOutput(numbered(values.out, index, count), preview));
   const body = { ...settings, prompt: styledPrompt(prompt, values), ...dimensions };
   if (images.length) body.images = images;
   if (preview) {
-    showPlan({ requests: [{ ...dimensions, prompt: body.prompt, referenceCount: images.length,
-      endpoint: images.length ? 'edits' : 'generations' }], outputs: [output] }, settings);
+    showPlan({ requests: outputs.map(() => ({ ...dimensions, prompt: body.prompt, referenceCount: images.length,
+      endpoint: images.length ? 'edits' : 'generations' })), outputs }, settings);
     return;
   }
-  const release = await reserveOutputs([output]);
-  try {
+  await sequence(outputs, outputs, async (output, index) => {
     let source;
     const inputs = { ...values, ...dimensions };
     try {
-      source = await requestImage(body, credentials, apiTimeout, taskStarted);
+      source = await requestImage(body, credentials, apiTimeout, index ? performance.now() : taskStarted);
     } catch (error) {
       await recordTask(inputs, settings, {}, error.url ? 'download-failed' : 'unconfirmed', output);
       throw error;
@@ -353,11 +369,35 @@ async function main() {
       const saved = await saveGenerated(output, bytes);
       const result = { path: saved, size: png.width + 'x' + png.height, url };
       result.history = await recordTask(inputs, settings, result, 'completed', saved);
-      console.log(JSON.stringify(result));
+      return result;
     } catch (error) {
       error.url = url;
       throw error;
     }
+  });
+}
+
+function numbered(out, index, count) {
+  if (!out || count === 1) return out;
+  const ext = path.extname(out);
+  if (ext.toLowerCase() !== '.png') throw new Error('请选择 .png 输出路径。');
+  return out.slice(0, -ext.length) + '-' + String(index + 1).padStart(2, '0') + ext;
+}
+
+async function sequence(paths, items, run) {
+  const release = await reserveOutputs(paths);
+  const results = [];
+  try {
+    for (const [index, item] of items.entries()) {
+      results.push(await run(item, index));
+    }
+    console.log(JSON.stringify(items.length === 1 ? results[0] : { results }));
+  } catch (error) {
+    if (items.length > 1) {
+      error.partial = { ...error.partial, results, failedIndex: results.length + 1,
+        notStarted: items.length - results.length - 1 };
+    }
+    throw error;
   } finally {
     await release();
   }

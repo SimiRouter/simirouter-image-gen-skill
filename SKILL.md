@@ -103,3 +103,5 @@ node scripts/image-gen.mjs --image ./product.png --image ./scene.jpg --prompt "�
 用户只想确认方案、提示词或请求次数时，用 `--dry-run` 预览，无需密钥，不执行后续生成。
 
 查找以前的作品用 `--list-history`。复用提示词用 `--from-history <记录.json>`，这会新生成，先确认用户有生成意图。按原顺序显式传入必要的参考图。默认在结果旁保存含提示词的 JSON，用户要求不记录或涉及敏感内容时传 `--no-history`。
+
+明确要求多张相同条件的方案才传 `--count N`（1～12），先说明总请求次数。不同方案分开调用；共用方图的三套方案先生成一套，后两套复用方图，共四次。中途失败保留 results，核对 failedIndex，只补用户仍需的版本。
