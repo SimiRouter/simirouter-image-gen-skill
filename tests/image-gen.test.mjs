@@ -690,3 +690,14 @@ test('batch preflights every path, sends one request at a time and stops at firs
   assert.doesNotMatch(run([...args.slice(0,-1),'batch.png']).stderr,/开始请求/);
   assert.doesNotMatch(run(['--count','0','--prompt','poster']).stderr,/开始请求/);
 });
+
+test('compact style discovery and SVG previews work without API or credentials', t => {
+  const {dir,run} = fixture(t,'process.abort()');
+  assert.equal(Object.keys(JSON.parse(run(['--style-groups'],'').stdout)).length,6);
+  assert.match(run(['--style-info','京野范儿'],'').stdout,/燕山/);
+  const res = run(['--style-cards','品牌极简，透明水彩,电影感','--out-dir','samples'],'');
+  assert.equal(res.status,0,res.stderr);
+  assert.equal(JSON.parse(res.stdout).paths.length,3);
+  assert.match(readFileSync(path.join(dir,'samples','品牌极简.svg'),'utf8'),/<svg/);
+  assert.equal(run(['--style-cards','all','--dry-run'],'').status,1);
+});

@@ -188,6 +188,9 @@ async function main() {
       'download-only': { type: 'string' },
       'key-source': { type: 'string' },
       check: { type: 'boolean' },
+      'style-cards': { type: 'string' },
+      'style-groups': { type: 'boolean' },
+      'style-info': { type: 'string' },
       'list-styles': { type: 'boolean' },
       style: { type: 'string' },
       font: { type: 'string' },
@@ -206,6 +209,26 @@ async function main() {
       timeout: { type: 'string', default: '600' },
     },
   });
+  if (values['style-cards'] !== undefined || values['style-info'] !== undefined || values['style-groups']) {
+    const selected = ['style-cards', 'style-info', 'style-groups'].filter(k => values[k] !== undefined);
+    if (selected.length !== 1 || values.image.length || Object.keys(values).some(k =>
+        ![...selected, 'image', 'timeout'].includes(k) && !(k === 'out-dir' && selected[0] === 'style-cards')))
+      throw new Error('请单独使用一个画风预览选项。');
+    const { styles, groups } = listStyles();
+    if (values['style-groups']) console.log(JSON.stringify(groups));
+    else if (values['style-info'] !== undefined) {
+      const name = values['style-info'].trim();
+      if (!Object.hasOwn(styles, name)) throw new Error('请从 --style-groups 中选择画风。');
+      console.log(JSON.stringify({ name, description: styles[name] }));
+    } else {
+      const { writeStyleCards } = await import('./style-cards.mjs');
+      const names = values['style-cards'].split(/[,，]/).map(s => s.trim());
+      const dir = values['out-dir'] || historyPath('styles');
+      const paths = await writeStyleCards(names.length === 1 && names[0] === 'all' ? [] : names, dir);
+      console.log(JSON.stringify({ paths }));
+    }
+    return;
+  }
   if (values['list-history']) {
     console.log(JSON.stringify(await listHistory(), null, 2));
     return;
