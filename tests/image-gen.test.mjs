@@ -603,3 +603,18 @@ test('gateway errors distinguish permissions and throttling without retrying or 
     assert.doesNotMatch(r.stderr,/private payload|offline-test-key/);
   }
 });
+
+test('dry-run previews final parameters without credentials, API, input data or writes', t => {
+  const {dir,run} = fixture(t, 'process.abort()', '');
+  const res = run(['--dry-run','--style','水彩','--prompt','春茶','--image','https://example.com/?signed=test'], '');
+  assert.equal(res.status,0,res.stderr);
+  const plan = JSON.parse(res.stdout);
+  assert.equal(plan.sentRequests,0);
+  assert.equal(plan.expectedRequests,1);
+  assert.match(plan.requests[0].prompt,/透明水彩/);
+  assert.equal(plan.requests[0].endpoint,'edits');
+  assert.doesNotMatch(res.stdout,/signed=test/);
+  assert.equal(existsSync(path.join(dir,'history')),false);
+  assert.equal(run(['--dry-run','--download-only','https://example.com/'], '').status,1);
+  assert.equal(run(['--dry-run','--confirm-codex-key'], '').status,1);
+});

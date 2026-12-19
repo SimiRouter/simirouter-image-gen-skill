@@ -165,7 +165,7 @@ function combine(wide, square) {
   return { width, height, data };
 }
 
-async function outputPaths(values) {
+function outputPaths(values) {
   if (values.out && values['out-dir']) throw new Error('请只指定 --out 或 --out-dir。');
   const output = values.out && path.resolve(values.out);
   if (output && path.extname(output).toLowerCase() !== '.png')
@@ -178,9 +178,15 @@ async function outputPaths(values) {
     square: path.join(dir, prefix + '-square.png'),
     combined: output || path.join(dir, 'cover-combined.png'),
   };
-  await mkdir(dir, { recursive: true });
-  await access(dir, constants.W_OK);
   return paths;
+}
+
+async function readPanel(file, side, panel) {
+  const bytes = await readFile(file);
+  const png = decodePng(bytes);
+  if (Math.abs(png.width / png.height - panel.width / panel.height) > 0.03)
+    throw new Error('请为 --reuse-' + side + ' 提供同一版式的' + panel.label + '。');
+  return { bytes, png };
 }
 
 export async function wechatCover(values, generate) {
@@ -193,7 +199,25 @@ export async function wechatCover(values, generate) {
     if (!values['reuse-' + side])
       prompts[side] = brief(values, side, side === order[1], panels, text);
   }
-  const paths = await outputPaths(values);
+  const paths = outputPaths(values);
+  if (values['dry-run']) {
+    const requests = [];
+    for (const side of order) {
+      const reuse = values['reuse-' + side];
+      if (reuse) {
+        await readPanel(reuse, side, panels[side]);
+        if (offline) paths[side] = path.resolve(reuse);
+      } else {
+        const referenceCount = values.image.length + Number(side === order[1]);
+        requests.push({ side, size: panels[side].request, prompt: prompts[side], referenceCount,
+          endpoint: referenceCount ? 'edits' : 'generations' });
+      }
+    }
+    return { requests, outputs: paths };
+  }
+  const dir = path.dirname(paths.combined);
+  await mkdir(dir, { recursive: true });
+  await access(dir, constants.W_OK);
   const release = await reserveOutputs(offline ? [paths.combined] : Object.values(paths));
   const images = {};
   const result = {};
@@ -204,11 +228,9 @@ export async function wechatCover(values, generate) {
       const panel = panels[side];
       let bytes;
       if (reuse) {
-        bytes = await readFile(reuse);
-        const png = decodePng(bytes);
-        if (Math.abs(png.width / png.height - panel.width / panel.height) > 0.03)
-          throw new Error('请为 --reuse-' + side + ' 提供同一版式的' + panel.label + '。');
-        images[side] = png;
+        const input = await readPanel(reuse, side, panel);
+        bytes = input.bytes;
+        images[side] = input.png;
       } else {
         const source = await generate(prompts[side], panel.request, styleImage);
         if (source.url) result[side + 'Url'] = source.url;

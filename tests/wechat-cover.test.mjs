@@ -427,3 +427,18 @@ test('two existing panels can be recombined in place offline without credentials
   assert.equal(run(args,'./pair','','').status,1);
   assert.equal(run([...args,'--prompt','new'],'./other','','').status,1);
 });
+
+test('dry-run reports two, one or zero cover requests without creating files or needing a key', t => {
+  const {dir,run} = fixture(t);
+  writeFileSync(path.join(dir,'w.png'),solidPng(1024,436,red));
+  writeFileSync(path.join(dir,'s.png'),solidPng(1024,1024,blue));
+  for (const [count, ...args] of [[2,'--prompt','春茶'], [1,'--reuse-wide','w.png','--square-text','春茶'],
+    [0,'--reuse-wide','w.png','--reuse-square','s.png']]) {
+    const res = run(['--dry-run', ...args], './pair', '', '');
+    assert.equal(res.status,0,res.stderr);
+    assert.deepEqual(res.requests,[]);
+    assert.deepEqual(res.downloads,[]);
+    assert.equal(JSON.parse(res.stdout).expectedRequests,count);
+    assert.equal(existsSync(path.join(dir,'pair')),false);
+  }
+});

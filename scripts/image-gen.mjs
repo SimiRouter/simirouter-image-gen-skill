@@ -157,10 +157,11 @@ const coverOptions = [
   'wide-prompt', 'square-prompt', 'reuse-wide', 'reuse-square', 'out-dir',
 ];
 
-async function singleOutput(out) {
+async function singleOutput(out, preview = false) {
   const output = out ? path.resolve(out) : historyPath('generated-image', '.png');
   if (path.extname(output).toLowerCase() !== '.png')
     throw new Error('请选择 .png 输出路径。');
+  if (preview) return output;
   const dir = path.dirname(output);
   if (!out) await mkdir(dir, { recursive: true });
   if (!(await stat(dir)).isDirectory()) throw new Error('请选择已有的输出目录。');
@@ -168,10 +169,17 @@ async function singleOutput(out) {
   return output;
 }
 
+function showPlan(plan, settings) {
+  const expected = plan.requests.length;
+  console.log(JSON.stringify({ dryRun: true, expectedRequests: expected, sentRequests: 0,
+    ...(expected && { model: settings.model, quality: settings.quality }), ...plan }, null, 2));
+}
+
 async function main() {
   const taskStarted = performance.now();
   const { values } = parseArgs({
     options: {
+      'dry-run': { type: 'boolean' },
       'download-only': { type: 'string' },
       'key-source': { type: 'string' },
       check: { type: 'boolean' },
@@ -191,6 +199,9 @@ async function main() {
       timeout: { type: 'string', default: '600' },
     },
   });
+  const preview = values['dry-run'];
+  if (preview && (values.check || values['confirm-codex-key'] || values['list-styles']))
+    throw new Error('--dry-run 仅用于预览创作任务。');
   if (values['download-only'] !== undefined) {
     if (values.image.length || Object.keys(values).some(k => !['download-only', 'out', 'timeout', 'image'].includes(k)))
       throw new Error('--download-only 仅能指定下载链接和可选的 --out。');
@@ -217,13 +228,15 @@ async function main() {
   const isWechat = ['wechat', '公众号双封面'].includes(values.size?.trim().toLowerCase());
   if (isWechat && values['reuse-wide'] && values['reuse-square']) {
     if (values.image.length || Object.keys(values).some(key =>
-      !['size', 'reuse-wide', 'reuse-square', 'out', 'out-dir', 'image', 'timeout', 'resolution'].includes(key)))
+      !['size', 'reuse-wide', 'reuse-square', 'out', 'out-dir', 'image', 'timeout', 'resolution', 'dry-run'].includes(key)))
       throw new Error('两侧均复用时仅做本地合成，请移除生成参数。');
     const { wechatCover } = await import('./wechat-cover.mjs');
-    console.log(JSON.stringify(await wechatCover(values)));
+    const combined = await wechatCover(values);
+    if (preview) showPlan(combined);
+    else console.log(JSON.stringify(combined));
     return;
   }
-  if ((values['key-source'] !== 'env' || values['confirm-codex-key']) && !path.isAbsolute(codexHome)) throw new Error('CODEX_HOME 须为绝对路径。');
+  if (!preview && (values['key-source'] !== 'env' || values['confirm-codex-key']) && !path.isAbsolute(codexHome)) throw new Error('CODEX_HOME 须为绝对路径。');
   if (values['confirm-codex-key']) {
     const key = await codexKey();
     if (!key) throw new Error('Codex 配置中没有可授权的 API Key。');
@@ -232,7 +245,7 @@ async function main() {
     console.log('已记录此 Key 用于 SimiRouter 的本机授权，未联网。');
     return;
   }
-  const credentials = await resolveApiKey(values['key-source']);
+  const credentials = preview ? undefined : await resolveApiKey(values['key-source']);
   if (values.check) {
     console.log(`离线检查通过，凭据来源为 ${credentials.source}。尚未联网验证生图权限和额度。`);
     return;
@@ -279,7 +292,8 @@ async function main() {
       if (images.length) body.images = images.map(image_url => ({ image_url }));
       return requestImage(body, credentials, apiTimeout, started);
     });
-    console.log(JSON.stringify(result));
+    if (preview) showPlan(result, settings);
+    else console.log(JSON.stringify(result));
     return;
   }
   if (coverOptions.some(key => values[key] !== undefined))
@@ -295,9 +309,14 @@ async function main() {
     images.push({ image_url: input.image_url });
   }
   const dimensions = imageSize(values.size ?? ratio, values.resolution);
-  const output = await singleOutput(values.out);
+  const output = await singleOutput(values.out, preview);
   const body = { ...settings, prompt: styledPrompt(prompt, values), ...dimensions };
   if (images.length) body.images = images;
+  if (preview) {
+    showPlan({ requests: [{ ...dimensions, prompt: body.prompt, referenceCount: images.length,
+      endpoint: images.length ? 'edits' : 'generations' }], outputs: [output] }, settings);
+    return;
+  }
   const release = await reserveOutputs([output]);
   try {
     const { bytes, png, url } = await requestImage(body, credentials, apiTimeout, taskStarted);
