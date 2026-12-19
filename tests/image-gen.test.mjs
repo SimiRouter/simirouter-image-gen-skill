@@ -510,3 +510,22 @@ test('custom dimensions honor the local decoder limit before billing', t => {
   assert.doesNotMatch(large.stderr, /开始请求/);
   assert.equal(run(['--prompt', 'test', '--size', '6000x4000']).status, 0);
 });
+
+test('edits use the first local canvas ratio unless a size was specified', t => {
+  const { dir, run } = fixture(t, `
+    const body = JSON.parse(init.body);
+    assert.equal(body.size + '/' + (body.resolution ?? '-'), body.prompt);
+    return Response.json({ data: [{ b64_json: '${png}' }] });
+  `);
+  const bytes = Buffer.from(png, 'base64');
+  bytes.writeUInt32BE(600, 16);
+  bytes.writeUInt32BE(900, 20);
+  writeFileSync(path.join(dir, 'canvas.png'), bytes);
+  for (const [expect, ...extra] of [
+    ['2:3/1k'], ['2:3/2k', '--resolution', '2k', '--image', 'https://example.com/other.png'],
+    ['auto/-', '--size', 'auto'], ['16:9/1k', '--size', '16:9'], ['600x900/-', '--size', '600x900'],
+  ]) {
+    const res = run(['--image', 'canvas.png', '--prompt', expect, ...extra]);
+    assert.equal(res.status, 0, res.stderr);
+  }
+});

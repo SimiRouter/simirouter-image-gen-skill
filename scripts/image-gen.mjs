@@ -6,6 +6,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { decodePng, historyPath, maxPngBytes, maxPngPixels, pngSignature, savePng } from './png.mjs';
+import { referenceRatio } from './reference-size.mjs';
 import { listStyles, styledPrompt } from './styles.mjs';
 import { parse as parseToml } from './vendor/smol-toml.cjs';
 
@@ -123,8 +124,8 @@ function httpsImage(value) {
   return url.href;
 }
 
-async function reference(value) {
-  if (/^[a-z][a-z\d+.-]*:\/\//i.test(value)) return httpsImage(value);
+async function reference(value, inferRatio = false) {
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(value)) return { image_url: httpsImage(value) };
   if (!(await stat(value)).isFile()) throw new Error('请选择本地图片文件。');
   const bytes = await readFile(value);
   let mime;
@@ -137,7 +138,10 @@ async function reference(value) {
   )
     mime = 'image/webp';
   else throw new Error('本地参考图须为 PNG、JPEG 或 WebP。');
-  return 'data:' + mime + ';base64,' + bytes.toString('base64');
+  return {
+    image_url: 'data:' + mime + ';base64,' + bytes.toString('base64'),
+    ratio: inferRatio ? referenceRatio(bytes) : undefined,
+  };
 }
 
 const coverOptions = [
@@ -218,7 +222,7 @@ async function main() {
   };
   if (isWechat) {
     const { wechatCover } = await import('./wechat-cover.mjs');
-    const references = await Promise.all(values.image.map(reference));
+    const references = await Promise.all(values.image.map(async file => (await reference(file)).image_url));
     const result = await wechatCover(values, async (prompt, size, styleImage) => {
       const started = performance.now();
       const images = [...references];
@@ -235,7 +239,14 @@ async function main() {
   const prompt = values.prompt?.trim() ||
     (values.image.length ? '根据参考图生成一张新图，保留主体和主要构图。' : '');
   if (!prompt) throw new Error('请通过 --prompt 描述想生成的图片。');
-  const dimensions = imageSize(values.size, values.resolution);
+  const images = [];
+  let ratio;
+  for (const file of values.image) {
+    const input = await reference(file, !images.length && values.size === undefined);
+    if (!images.length) ratio = input.ratio;
+    images.push({ image_url: input.image_url });
+  }
+  const dimensions = imageSize(values.size ?? ratio, values.resolution);
   const output = values.out ? path.resolve(values.out) : historyPath('generated-image', '.png');
   if (path.extname(output).toLowerCase() !== '.png')
     throw new Error('请选择 .png 输出路径。');
@@ -251,11 +262,7 @@ async function main() {
     if (error.code !== 'ENOENT') throw error;
   }
   const body = { ...settings, prompt: styledPrompt(prompt, values), ...dimensions };
-  if (values.image.length) {
-    body.images = [];
-    for (const image of values.image)
-      body.images.push({ image_url: await reference(image) });
-  }
+  if (images.length) body.images = images;
   const { bytes, png, url } = await requestImage(body, credentials, apiTimeout, taskStarted);
   try {
     await savePng(output, bytes);
