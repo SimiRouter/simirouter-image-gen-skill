@@ -6,6 +6,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { decodePng, historyPath, maxPngBytes, maxPngPixels, pngSignature } from './png.mjs';
+import { recordTask, listHistory, inheritSettings } from './history.mjs';
 import { reserveOutputs, saveGenerated } from './outputs.mjs';
 import { referenceRatio } from './reference-size.mjs';
 import { listStyles, styledPrompt } from './styles.mjs';
@@ -179,6 +180,9 @@ async function main() {
   const taskStarted = performance.now();
   const { values } = parseArgs({
     options: {
+      'list-history': { type: 'boolean' },
+      'no-history': { type: 'boolean' },
+      'from-history': { type: 'string' },
       'dry-run': { type: 'boolean' },
       'download-only': { type: 'string' },
       'key-source': { type: 'string' },
@@ -201,6 +205,11 @@ async function main() {
       timeout: { type: 'string', default: '600' },
     },
   });
+  if (values['list-history']) {
+    console.log(JSON.stringify(await listHistory(), null, 2));
+    return;
+  }
+  if (values['from-history'] !== undefined) await inheritSettings(values, values['from-history']);
   const preview = values['dry-run'];
   if (preview && (values.check || values['confirm-codex-key'] || values['list-styles']))
     throw new Error('--dry-run 仅用于预览创作任务。');
@@ -302,7 +311,7 @@ async function main() {
       const body = { ...settings, prompt, size };
       if (images.length) body.images = images.map(image_url => ({ image_url }));
       return requestImage(body, credentials, apiTimeout, started);
-    });
+    }, settings);
     if (preview) showPlan(result, settings);
     else console.log(JSON.stringify(result));
     return;
@@ -330,10 +339,20 @@ async function main() {
   }
   const release = await reserveOutputs([output]);
   try {
-    const { bytes, png, url } = await requestImage(body, credentials, apiTimeout, taskStarted);
+    let source;
+    const inputs = { ...values, ...dimensions };
+    try {
+      source = await requestImage(body, credentials, apiTimeout, taskStarted);
+    } catch (error) {
+      await recordTask(inputs, settings, {}, error.url ? 'download-failed' : 'unconfirmed', output);
+      throw error;
+    }
+    const { bytes, png, url } = source;
     try {
       const saved = await saveGenerated(output, bytes);
-      console.log(JSON.stringify({ path: saved, size: png.width + 'x' + png.height, url }));
+      const result = { path: saved, size: png.width + 'x' + png.height, url };
+      result.history = await recordTask(inputs, settings, result, 'completed', saved);
+      console.log(JSON.stringify(result));
     } catch (error) {
       error.url = url;
       throw error;

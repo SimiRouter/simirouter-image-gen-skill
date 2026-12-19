@@ -2,6 +2,7 @@ import { access, constants, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PNG } from './vendor/pngjs.cjs';
 import { decodePng, historyPath } from './png.mjs';
+import { recordTask } from './history.mjs';
 import { reserveOutputs, saveGenerated } from './outputs.mjs';
 import { referenceRoles, typography, visualStyle } from './styles.mjs';
 
@@ -190,7 +191,7 @@ async function readPanel(file, side, panel) {
   return { bytes, png };
 }
 
-export async function wechatCover(values, generate) {
+export async function wechatCover(values, generate, settings) {
   const panels = coverPanels(values.resolution?.trim().toLowerCase() ?? '2k');
   const offline = Boolean(values['reuse-wide'] && values['reuse-square']);
   const text = coverText(values);
@@ -222,7 +223,9 @@ export async function wechatCover(values, generate) {
   const release = await reserveOutputs(offline ? [paths.combined] : Object.values(paths));
   const images = {};
   const result = {};
+  const inputs = { ...values, size: 'wechat', resolution: values.resolution ?? '2k' };
   let styleImage;
+  let requested = false;
   try {
     for (const side of order) {
       const reuse = values['reuse-' + side];
@@ -233,6 +236,7 @@ export async function wechatCover(values, generate) {
         bytes = input.bytes;
         images[side] = input.png;
       } else {
+        requested = true;
         const source = await generate(prompts[side], panel.request, styleImage);
         if (source.url) result[side + 'Url'] = source.url;
         images[side] = crop(source.png, panel);
@@ -246,8 +250,11 @@ export async function wechatCover(values, generate) {
     }
     const combined = combine(images.wide, images.square);
     const saved = await saveGenerated(paths.combined, PNG.sync.write(combined));
-    return { path: saved, size: combined.width + 'x' + combined.height, ...result };
+    const completed = { path: saved, size: combined.width + 'x' + combined.height, ...result };
+    if (requested) completed.history = await recordTask(inputs, settings, completed, 'completed', saved);
+    return completed;
   } catch (error) {
+    if (requested) await recordTask(inputs, settings, result, error.url ? 'download-failed' : 'incomplete', paths.combined);
     if (Object.keys(result).length) error.partial = result;
     throw error;
   } finally {

@@ -642,3 +642,28 @@ test('reference roles respect image order and the extra series reference on the 
   assert.match(covers[1].prompt,/参考图 2：人物身份\n参考图 3：服装材质/);
   assert.equal(run(args.slice(0,-2),'').status,1);
 });
+
+test('history saves only reusable settings, respects opt-out and cannot trigger uploads or control flags', t => {
+  const { dir, run } = fixture(t, "return Response.json({data:[{url:'https://example.com/result.png'}]});");
+  const first = run(['--prompt','茶','--style','电影感','--size','3:4','--resolution','2k']);
+  const original = JSON.parse(first.stdout);
+  const saved = readFileSync(original.history,'utf8');
+  assert.doesNotMatch(saved,/offline-test-key|example\.com|base64/);
+  const record = JSON.parse(saved);
+  assert.equal(record.status,'completed');
+  assert.equal(JSON.parse(run(['--list-history'],'').stdout)[0].file,original.history);
+  Object.assign(record.parameters, { image:['other.jpg'], out:'evil.png', count:'12', 'confirm-codex-key':true });
+  writeFileSync(original.history,JSON.stringify(record));
+  const plan = JSON.parse(run(['--from-history',original.history,'--dry-run','--resolution','4k'],'').stdout);
+  assert.equal(plan.expectedRequests,1);
+  assert.equal(plan.requests[0].referenceCount,0);
+  assert.equal(plan.requests[0].size,'3:4');
+  assert.equal(plan.requests[0].resolution,'4k');
+  assert.match(plan.requests[0].prompt,/电影感/);
+  const second = run(['--prompt','private','--no-history','--out','secret.png']);
+  assert.equal(second.status,0,second.stderr);
+  assert.equal(existsSync(path.join(dir,'secret.json')),false);
+  const edit = JSON.parse(run(['--image','https://example.com/source?signature=x']).stdout);
+  assert.doesNotMatch(readFileSync(edit.history,'utf8'),/signature|example\.com/);
+  assert.equal(run(['--from-history',edit.history,'--dry-run'],'').status,1);
+});
