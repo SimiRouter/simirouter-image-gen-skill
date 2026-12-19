@@ -529,3 +529,14 @@ test('a one-side history cannot silently become a new two-request job', t => {
   writeFileSync(path.join(dir,'w.png'),solidPng(1024,436,red));
   assert.equal(JSON.parse(run([...args,'--reuse-wide','w.png']).stdout).expectedRequests,1);
 });
+
+test('transparent pixels do not tint the downsized square in an offline composite', t => {
+  const {dir,run} = fixture(t);
+  writeFileSync(path.join(dir,'w.png'),solidPng(47,20,red));
+  const pixels = Buffer.alloc(40*40*4,Buffer.from([...red,0,0,255,0]));
+  writeFileSync(path.join(dir,'s.png'),PNG.sync.write({width:40,height:40,data:pixels}));
+  const res = run(['--reuse-wide','w.png','--reuse-square','s.png'],'./pair','','');
+  assert.equal(res.status,0,res.stderr);
+  const combined = PNG.sync.read(readFileSync(JSON.parse(res.stdout).path));
+  assert.deepEqual(pixel(combined,47,0),[255,0,0,128]);
+});

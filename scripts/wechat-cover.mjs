@@ -151,11 +151,17 @@ function downsample(src, width, height) {
         for (let sx = Math.floor(left); sx < right; sx++) {
           const weight = wy * (Math.min(sx + 1, right) - Math.max(sx, left));
           const offset = (sy * src.width + sx) * 4;
-          for (let c = 0; c < 4; c++) sums[c] += weight * src.data[offset + c];
+          // Transparent RGB must not bleed into neighbouring visible pixels.
+          const opacity = weight * src.data[offset + 3];
+          for (let c = 0; c < 3; c++) sums[c] += opacity * src.data[offset + c];
+          sums[3] += opacity;
         }
       }
-      for (let c = 0; c < 4; c++)
-        data[(y * width + x) * 4 + c] = Math.round(sums[c] / (dx * dy));
+      const target = (y * width + x) * 4;
+      if (sums[3]) {
+        for (let c = 0; c < 3; c++) data[target + c] = Math.round(sums[c] / sums[3]);
+        data[target + 3] = Math.round(sums[3] / (dx * dy));
+      }
     }
   }
   return { width, height, data };
