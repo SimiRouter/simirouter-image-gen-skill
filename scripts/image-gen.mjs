@@ -150,10 +150,22 @@ const coverOptions = [
   'wide-prompt', 'square-prompt', 'reuse-wide', 'reuse-square', 'out-dir',
 ];
 
+async function singleOutput(out) {
+  const output = out ? path.resolve(out) : historyPath('generated-image', '.png');
+  if (path.extname(output).toLowerCase() !== '.png')
+    throw new Error('请选择 .png 输出路径。');
+  const dir = path.dirname(output);
+  if (!out) await mkdir(dir, { recursive: true });
+  if (!(await stat(dir)).isDirectory()) throw new Error('请选择已有的输出目录。');
+  await access(dir, constants.W_OK);
+  return output;
+}
+
 async function main() {
   const taskStarted = performance.now();
   const { values } = parseArgs({
     options: {
+      'download-only': { type: 'string' },
       check: { type: 'boolean' },
       'list-styles': { type: 'boolean' },
       style: { type: 'string' },
@@ -171,6 +183,25 @@ async function main() {
       timeout: { type: 'string', default: '600' },
     },
   });
+  if (values['download-only'] !== undefined) {
+    if (values.image.length || Object.keys(values).some(k => !['download-only', 'out', 'timeout', 'image'].includes(k)))
+      throw new Error('--download-only 仅能指定下载链接和可选的 --out。');
+    const url = httpsImage(values['download-only']);
+    const output = await singleOutput(values.out);
+    const release = await reserveOutputs([output]);
+    try {
+      const bytes = await downloadPng(url);
+      const png = decodePng(bytes);
+      const saved = await saveGenerated(output, bytes);
+      console.log(JSON.stringify({ path: saved, size: png.width + 'x' + png.height }));
+    } catch (error) {
+      error.url = url;
+      throw error;
+    } finally {
+      await release();
+    }
+    return;
+  }
   if (values['list-styles']) {
     console.log(JSON.stringify(listStyles(), null, 2));
     return;
@@ -248,14 +279,7 @@ async function main() {
     images.push({ image_url: input.image_url });
   }
   const dimensions = imageSize(values.size ?? ratio, values.resolution);
-  const output = values.out ? path.resolve(values.out) : historyPath('generated-image', '.png');
-  if (path.extname(output).toLowerCase() !== '.png')
-    throw new Error('请选择 .png 输出路径。');
-  const dir = path.dirname(output);
-  if (!values.out) await mkdir(dir, { recursive: true });
-  if (!(await stat(dir)).isDirectory())
-    throw new Error('请选择已有的输出目录。');
-  await access(dir, constants.W_OK);
+  const output = await singleOutput(values.out);
   const body = { ...settings, prompt: styledPrompt(prompt, values), ...dimensions };
   if (images.length) body.images = images;
   const release = await reserveOutputs([output]);
@@ -326,7 +350,7 @@ async function requestImage(body, credentials, apiTimeout, taskStarted) {
     if (url && (body.response_format === 'url' || !inline)) {
       const started = performance.now();
       try {
-        const bytes = await downloadPng(url);
+        const bytes = await downloadPng(url, !inline);
         downloadMs = performance.now() - started;
         return { bytes, png: decodePng(bytes), url };
       } catch {
@@ -351,8 +375,19 @@ async function requestImage(body, credentials, apiTimeout, taskStarted) {
 }
 
 // Never forward gateway credentials. Validate every redirect before following it.
-async function downloadPng(url) {
+async function downloadPng(url, retry = true) {
   const signal = AbortSignal.timeout(120_000);
+  try {
+    return await downloadOnce(url, signal);
+  } catch (error) {
+    if (!retry || signal.aborted || !(error.retryable || error instanceof TypeError && !error.code)) throw error;
+    console.error('[SimiRouter] 下载暂时失败，仅重试一次原图下载。');
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return downloadOnce(url, signal);
+  }
+}
+
+async function downloadOnce(url, signal) {
   for (let redirects = 0; redirects <= 3; redirects++) {
     const response = await fetch(url, { method: 'GET', redirect: 'manual', credentials: 'omit', signal });
     if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -364,7 +399,9 @@ async function downloadPng(url) {
     }
     if (!response.ok || !response.body || Number(response.headers.get('content-length')) > maxPngBytes) {
       await response.body?.cancel();
-      throw new Error('无法下载图片或文件过大。');
+      const error = new Error('无法下载图片或文件过大。');
+      error.retryable = [408, 500, 502, 503, 504].includes(response.status);
+      throw error;
     }
     const chunks = [];
     let total = 0;
@@ -381,7 +418,9 @@ async function downloadPng(url) {
 main().catch((error) => {
   if (error.url || error.partial)
     console.log(JSON.stringify({ ...error.partial, url: error.url, incomplete: true }));
-  if (error.name === 'TimeoutError')
+  if (error.url && (error.name === 'TimeoutError' || error instanceof TypeError))
+    console.error('图片下载未完成，请仅重试下载，勿重新生成。');
+  else if (error.name === 'TimeoutError')
     console.error('请求超时，请先查 SimiRouter 使用日志。');
   else if (error.code?.startsWith('ERR_PARSE_ARGS'))
     console.error('命令行参数无效，请参阅 SKILL.md。');

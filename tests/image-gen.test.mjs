@@ -156,8 +156,8 @@ test('CDN failures recover from the same response or return the URL without retr
       return Response.json({data:[{url:'${url}',b64_json:${JSON.stringify(hasInlineData ? png : null)}}]});
     `, `
       if (String(url) === '${url}') {
-        if (globalThis.downloaded) process.abort();
-        globalThis.downloaded = true;
+        globalThis.downloaded = (globalThis.downloaded ?? 0) + 1;
+        if (globalThis.downloaded > ${hasInlineData ? 1 : 2}) process.abort();
         assert.ok(!new Headers(init.headers).has('authorization'));
         return new Response('CDN failure', {status: 503});
       }
@@ -541,4 +541,24 @@ test('an active output reservation prevents the POST and no stale lock remains a
   assert.equal(failed.status,1);
   assert.match(failed.stderr,/HTTP 503/);
   assert.equal(existsSync(path.join(dir,'new.png.simirouter-lock')),false);
+});
+
+test('download-only handles transient GET errors offline from API credentials and rejects mixed tasks', t => {
+  const { dir, run } = fixture(t, `
+    assert.equal(init.method, 'GET');
+    assert.equal(url, 'https://example.com/paid.png');
+    assert.ok(!new Headers(init.headers).has('authorization'));
+    if (!globalThis.attempted) {
+      globalThis.attempted = true;
+      return new Response('busy', {status:503});
+    }
+    return new Response(Buffer.from('${png}', 'base64'));
+  `, '');
+  const args = ['--download-only','https://example.com/paid.png','--out','saved.png'];
+  assert.equal(run([...args, '--prompt', 'oops'], '').status, 1);
+  const res = run(args, '');
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /仅重试一次原图下载/);
+  assert.equal(JSON.parse(res.stdout).path, path.join(dir, 'saved.png'));
+  assert.equal(readFileSync(path.join(dir, 'saved.png')).toString('base64'), png);
 });

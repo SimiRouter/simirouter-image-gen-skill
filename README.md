@@ -309,3 +309,7 @@ node scripts/image-gen.mjs --prompt "咖啡海报，顶部留白" --size 1536x20
 - 如需手动调整，可用 `--quality medium` 切换质量，或用 `--response-format b64_json` 请求内嵌图片。更多选项见 [Skill 说明](./SKILL.md)。
 
 开发验证可运行 `node --test`，测试使用模拟密钥和响应。
+
+### 只取回已生成的图片
+
+拿到临时链接时可用 `node scripts/image-gen.mjs --download-only "<HTTPS 图片链接>"`，支持 `--out`。仅下载和校验原图，无需生图凭据。下载遇短暂网络故障最多重试一次，共用 120 秒限时。同一响应有 Base64 时优先使用它恢复，不重复提交生图。过期链接需要从服务端使用记录找回。
