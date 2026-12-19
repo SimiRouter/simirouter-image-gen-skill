@@ -28,6 +28,10 @@ function coverText(values) {
       throw new Error('--' + key + ' 不能为空。');
   }
   for (const side of ['wide', 'square']) {
+    const edit = values['edit-' + side];
+    const other = side === 'wide' ? 'square' : 'wide';
+    if (edit !== undefined && (!edit.trim() || !values['reuse-' + other] || values['reuse-' + side]))
+      throw new Error('--edit-' + side + ' 需要原图及 --reuse-' + other + '，每次仅编辑一侧。');
     if (!values['reuse-' + side]) continue;
     const conflicts = [side + '-prompt', side + '-text'];
     if (side === 'wide') conflicts.push('wide-mode');
@@ -80,6 +84,7 @@ function titleDesign(side, text, font) {
 
 function brief(values, side, hasStyleImage, panels, text) {
   const panel = panels[side];
+  const editing = Boolean(values['edit-' + side]);
   const description = values[side + '-prompt']?.trim();
   const theme = values.prompt?.trim();
   const style = visualStyle(values.style);
@@ -90,11 +95,14 @@ function brief(values, side, hasStyleImage, panels, text) {
     text.article && text.article !== text[side] && '文章标题仅供理解主题，不直接排印：' + text.article,
     theme && '共同主题与要求：' + theme,
     style && '统一视觉风格：' + style,
-    hasStyleImage && '第一张参考图是同系列已完成的封面。严格匹配其色板、光线、材质、笔触和渲染方式。' +
+    editing && '第一张参考图为待编辑原图，仅执行本次指定的修改。保留未指定修改的构图、主体、字形、排版和细节。第二张仅作同系列风格参考，不照搬第二张的文字、主体或布局。本次明确修改的要求优先。',
+    hasStyleImage && !editing && '第一张参考图是同系列已完成的封面。严格匹配其色板、光线、材质、笔触和渲染方式。' +
       '按本图要求独立构图，不照搬参考图的文字、排版或未要求的主体。若有其他参考图，按其原顺序使用。',
-    referenceRoles(values, Number(hasStyleImage)),
+    referenceRoles(values, Number(hasStyleImage) + Number(editing)),
     description && '本图的独立要求（主体、布局和禁用项）：' + description,
-    lettering(side, text, description),
+    editing && !text[side] && !(side === 'wide' && text.mode === 'visual')
+      ? '除非明确要求更改文字，保留第一张图已有的文字和标点，不额外加字。'
+      : lettering(side, text, description),
     titleDesign(side, text, values.font),
     '不添加签名、水印或额外标签。',
   ].filter(Boolean).join('\n');
@@ -201,6 +209,9 @@ export async function wechatCover(values, generate, settings) {
     if (!values['reuse-' + side])
       prompts[side] = brief(values, side, side === order[1], panels, text);
   }
+  const edited = order[1];
+  const input = values['edit-' + edited];
+  const original = input ? (await readPanel(input, edited, panels[edited])).bytes : undefined;
   const paths = outputPaths(values);
   if (values['dry-run']) {
     const requests = [];
@@ -210,8 +221,8 @@ export async function wechatCover(values, generate, settings) {
         await readPanel(reuse, side, panels[side]);
         if (offline) paths[side] = path.resolve(reuse);
       } else {
-        const referenceCount = values.image.length + Number(side === order[1]);
-        requests.push({ side, size: panels[side].request, prompt: prompts[side], referenceCount,
+        const referenceCount = values.image.length + Number(side === order[1]) + Number(Boolean(original));
+        requests.push({ side, size: panels[side].request, editing: Boolean(original), prompt: prompts[side], referenceCount,
           endpoint: referenceCount ? 'edits' : 'generations' });
       }
     }
@@ -223,7 +234,7 @@ export async function wechatCover(values, generate, settings) {
   const release = await reserveOutputs(offline ? [paths.combined] : Object.values(paths));
   const images = {};
   const result = {};
-  const inputs = { ...values, size: 'wechat', resolution: values.resolution ?? '2k' };
+  const inputs = { ...values, ...values.retained, size: 'wechat', resolution: values.resolution ?? '2k' };
   let styleImage;
   let requested = false;
   try {
@@ -237,7 +248,7 @@ export async function wechatCover(values, generate, settings) {
         images[side] = input.png;
       } else {
         requested = true;
-        const source = await generate(prompts[side], panel.request, styleImage);
+        const source = await generate(prompts[side], panel.request, styleImage, original);
         if (source.url) result[side + 'Url'] = source.url;
         images[side] = crop(source.png, panel);
         bytes = images[side] === source.png ? source.bytes : PNG.sync.write(images[side]);

@@ -220,6 +220,14 @@ node scripts/image-gen.mjs --prompt "山间小路，海报只写「山野来信�
 
 ### 只改一边
 
+如果只是改颜色、换字等局部编辑，把待编辑原图放在第一参考位，同时沿用上一次记录。示例中只会请求一次，保存到新目录。重新设计整张方图时省略 `--edit-square`。反向操作可用 `--edit-wide` 与 `--reuse-square`。
+
+```bash
+node scripts/image-gen.mjs --size wechat --from-history ./tea/cover-combined.json --edit-square ./tea/cover-square.png --reuse-wide ./tea/cover-wide.png --square-prompt "只把背景换成暖色，其他不变" --out-dir ./tea-warm
+```
+
+没有记录时请补上原文字、画风、禁用项和分辨率。模型对局部编辑的还原程度以成图为准，未修改一侧直接复用原文件。
+
 保留上一步的文件，在同一对话里接着说。
 
 > 保留宽图，方图改成一片带露珠的嫩茶叶，沿用原来的水彩和晨光，不加文字。

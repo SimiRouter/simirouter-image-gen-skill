@@ -84,7 +84,7 @@ node scripts/image-gen.mjs --size wechat --article-title "今年的第一杯春�
 
 两张单图均已保存时，可用 `--size wechat --reuse-wide wide.png --reuse-square square.png` 离线合成，按需指定 `--out`，不再传生成参数。此时为零次请求。只复用一侧时仅请求一次。
 
-用户只改方图时用 `--reuse-wide <已保存宽图.png> --square-prompt "新要求"`，只改宽图时用 `--reuse-square <已保存方图.png> --wide-prompt "新要求"`。复用的一侧不再传该侧的模式、文案或画面要求。用户明确要对比多种宽图时，保留同一张方图，只重做宽图，每版写到新目录。
+局部编辑时将待编辑原图用 `--edit-square 原方图.png` 或 `--edit-wide 原宽图.png` 传入，另一侧必须用 `--reuse-wide` 或 `--reuse-square` 原样复用。搭配 `--from-history 合成图同名.json` 保留原文字、风格和档位，用本侧 prompt 说明修改目标。无记录时手动补回原要求和档位。只重新设计方图时用 `--reuse-wide <已保存宽图.png> --square-prompt "新要求"`，只改宽图时用 `--reuse-square <已保存方图.png> --wide-prompt "新要求"`。复用的一侧不再传该侧的模式、文案或画面要求。用户明确要对比多种宽图时，保留同一张方图，只重做宽图，每版写到新目录。
 
 ## 调用与交付
 

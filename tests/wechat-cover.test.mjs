@@ -442,3 +442,35 @@ test('dry-run reports two, one or zero cover requests without creating files or 
     assert.equal(existsSync(path.join(dir,'pair')),false);
   }
 });
+
+test('editing one cover uses the previous panel first, keeps its copy, tier and the untouched panel', t => {
+  const base = coverResponses(1024,448,1024);
+  const {dir,run} = fixture(t, [
+    {...base[1], url:gateway + 'edits'},
+  ]);
+  const wide = solidPng(1024,436,red);
+  const square = solidPng(1024,1024,blue);
+  writeFileSync(path.join(dir,'wide.png'),wide);
+  writeFileSync(path.join(dir,'square.png'),square);
+  writeFileSync(path.join(dir,'old.json'),JSON.stringify({schema:'simirouter-image-gen/1',referenceCount:0,
+    parameters:{size:'wechat', resolution:'1k', style:'透明水彩','square-text':'早春上市',
+      'wide-text':'宽图标题','square-prompt':'旧方图','article-title':'第一杯春茶'}}));
+  const args = ['--from-history','old.json','--reuse-wide','wide.png','--edit-square','square.png','--square-prompt','只改成暖色'];
+  const plan = run([...args,'--dry-run'],'./pair','','');
+  assert.equal(JSON.parse(plan.stdout).requests[0].referenceCount,2);
+  const result = run(args,'./pair','');
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.requests.length,1);
+  const {body} = result.requests[0];
+  assert.equal(body.size,'1024x1024');
+  assert.match(body.prompt,/早春上市/);
+  assert.match(body.prompt,/只改成暖色/);
+  assert.doesNotMatch(body.prompt,/宽图标题|默认无文字/);
+  assert.deepEqual(body.images.map(r=>r.image_url.split(',')[1]),[square.toString('base64'),wide.toString('base64')]);
+  const output = JSON.parse(result.stdout);
+  assert.deepEqual(readFileSync(output.wide),wide);
+  assert.equal(JSON.parse(readFileSync(output.history)).parameters['wide-text'],'宽图标题');
+  const bad = run(['--edit-square','square.png','--prompt','test'],'./bad');
+  assert.equal(bad.status,1);
+  assert.deepEqual(bad.requests,[]);
+});

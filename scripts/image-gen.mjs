@@ -155,7 +155,7 @@ async function reference(value, inferRatio = false) {
 
 const coverOptions = [
   'article-title', 'wide-mode', 'wide-text', 'square-text',
-  'wide-prompt', 'square-prompt', 'reuse-wide', 'reuse-square', 'out-dir',
+  'wide-prompt', 'square-prompt', 'reuse-wide', 'reuse-square', 'edit-wide', 'edit-square', 'out-dir',
 ];
 
 async function singleOutput(out, preview = false) {
@@ -304,10 +304,11 @@ async function main() {
   if (isWechat) {
     const { wechatCover } = await import('./wechat-cover.mjs');
     const references = await Promise.all(values.image.map(async file => (await reference(file)).image_url));
-    const result = await wechatCover(values, async (prompt, size, styleImage) => {
+    const result = await wechatCover(values, async (prompt, size, styleImage, original) => {
       const started = performance.now();
       const images = [...references];
       if (styleImage) images.unshift('data:image/png;base64,' + styleImage.toString('base64'));
+      if (original) images.unshift('data:image/png;base64,' + original.toString('base64'));
       const body = { ...settings, prompt, size };
       if (images.length) body.images = images.map(image_url => ({ image_url }));
       return requestImage(body, credentials, apiTimeout, started);

@@ -73,6 +73,14 @@ export async function inheritSettings(values, file) {
     if (key === 'wide-text' && ['visual', 'full'].includes(values['wide-mode'])) continue;
     values[key] = prior[key];
   }
+  if (prior.size === 'wechat') {
+    values.retained = {};
+    for (const key of keys) {
+      if (typeof prior[key] !== 'string') continue;
+      if ((values['reuse-wide'] && /^wide-/.test(key)) || (values['reuse-square'] && /^square-/.test(key)))
+        values.retained[key] = prior[key];
+    }
+  }
   return record;
 }
 
