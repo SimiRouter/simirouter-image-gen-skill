@@ -19,11 +19,14 @@ export async function recordTask(values, settings, result, status, output) {
   const files = {};
   for (const key of outputs) {
     if (!result?.[key]) continue;
-    files[key] = path.basename(result[key]);
+    files[key] = ['path', 'wide', 'square'].includes(key)
+      ? path.relative(path.dirname(output), result[key]) : result[key];
   }
   const record = {
     schema: 'simirouter-image-gen/1', createdAt: new Date().toISOString(),
     status, parameters, files, referenceCount: values.image.length,
+    reusedSide: values['reuse-wide'] ? 'wide' : values['reuse-square'] ? 'square' : undefined,
+    editedSide: values['edit-wide'] ? 'wide' : values['edit-square'] ? 'square' : undefined,
     roles: values['image-role'],
   };
   const target = recordPath(output);
@@ -57,15 +60,19 @@ export async function inheritSettings(values, file) {
   const record = await readRecord(file);
   const prior = record.parameters;
   const inputs = values.image.length;
+  const explicitSize = values.size !== undefined;
+  const wasCover = prior.size === 'wechat';
+  const isCover = explicitSize ? /^(wechat|公众号双封面)$/i.test(values.size.trim()) : wasCover;
+  if (wasCover && isCover && !values['reuse-wide'] && !values['reuse-square'] &&
+      (record.reusedSide || record.status === 'incomplete' || record.status === 'download-failed') &&
+      !values['new-pair'])
+    throw new Error('历史中有单侧复用或未完成的封面。请显式指定 --reuse-wide 或 --reuse-square，确需整套重新生成时才传 --new-pair。');
   if (!inputs && record.referenceCount && !values['edit-wide'] && !values['edit-square'])
     throw new Error('此记录使用了参考图，请用 --image 重新指定，避免误传文件。');
   if (!values['image-role'] && inputs && record.referenceCount === inputs &&
       Array.isArray(record.roles) && record.roles.length === inputs &&
       record.roles.every(role => typeof role === 'string')) values['image-role'] = record.roles;
-  const explicitSize = values.size !== undefined;
   const overrideTier = values.resolution !== undefined;
-  const wasCover = prior.size === 'wechat';
-  const isCover = explicitSize ? /^(wechat|公众号双封面)$/i.test(values.size.trim()) : wasCover;
   const changedMode = values['wide-mode'] !== undefined;
   const editing = values['edit-wide'] ? 'wide' : values['edit-square'] ? 'square' : null;
   if (editing && !inputs && record.referenceCount)

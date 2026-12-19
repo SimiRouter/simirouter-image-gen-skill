@@ -181,6 +181,7 @@ async function main() {
   const { values } = parseArgs({
     options: {
       count: { type: 'string' },
+      'new-pair': { type: 'boolean' },
       'list-history': { type: 'boolean' },
       'no-history': { type: 'boolean' },
       'from-history': { type: 'string' },
@@ -266,6 +267,8 @@ async function main() {
     return;
   }
   const isWechat = ['wechat', '公众号双封面'].includes(values.size?.trim().toLowerCase());
+  if (values['new-pair'] && (!isWechat || !values['from-history'] || values['reuse-wide'] || values['reuse-square']))
+    throw new Error('--new-pair 仅用于从历史重新生成整套双封面。');
   if (isWechat && values['reuse-wide'] && values['reuse-square']) {
     if (values.image.length || Object.keys(values).some(key =>
       !['size', 'reuse-wide', 'reuse-square', 'out', 'out-dir', 'image', 'timeout', 'resolution', 'dry-run'].includes(key)))

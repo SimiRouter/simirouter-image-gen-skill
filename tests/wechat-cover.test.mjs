@@ -516,3 +516,16 @@ test('explicit title modes override prior text and switching job type resets the
   assert.match(changed.prompt,/本图只写.*新方图/);
   assert.doesNotMatch(changed.prompt,/旧方图/);
 });
+
+test('a one-side history cannot silently become a new two-request job', t => {
+  const {dir,run} = fixture(t);
+  writeFileSync(path.join(dir,'edit.json'),JSON.stringify({
+    schema:'simirouter-image-gen/1', referenceCount:0, reusedSide:'wide',
+    parameters:{size:'wechat',prompt:'春茶',resolution:'1k'},
+  }));
+  const args = ['--dry-run','--from-history','edit.json'];
+  assert.match(run(args).stderr,/--reuse-wide/);
+  assert.equal(JSON.parse(run([...args,'--new-pair']).stdout).expectedRequests,2);
+  writeFileSync(path.join(dir,'w.png'),solidPng(1024,436,red));
+  assert.equal(JSON.parse(run([...args,'--reuse-wide','w.png']).stdout).expectedRequests,1);
+});
