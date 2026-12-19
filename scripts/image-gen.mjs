@@ -206,6 +206,15 @@ async function main() {
     console.log(JSON.stringify(listStyles(), null, 2));
     return;
   }
+  const isWechat = ['wechat', '公众号双封面'].includes(values.size?.trim().toLowerCase());
+  if (isWechat && values['reuse-wide'] && values['reuse-square']) {
+    if (values.image.length || Object.keys(values).some(key =>
+      !['size', 'reuse-wide', 'reuse-square', 'out', 'out-dir', 'image', 'timeout', 'resolution'].includes(key)))
+      throw new Error('两侧均复用时仅做本地合成，请移除生成参数。');
+    const { wechatCover } = await import('./wechat-cover.mjs');
+    console.log(JSON.stringify(await wechatCover(values)));
+    return;
+  }
   if (!path.isAbsolute(codexHome)) throw new Error('CODEX_HOME 须为绝对路径。');
   if (values['confirm-codex-key']) {
     const key = await codexKey();
@@ -244,7 +253,6 @@ async function main() {
   if (!Number.isInteger(apiTimeout) || apiTimeout < 1 || apiTimeout > 3600)
     throw new Error('--timeout 须为 1 到 3600 秒。该超时只限制 SimiRouter 请求。');
   const model = values.model || process.env.IMAGE_GEN_MODEL || defaultModel;
-  const isWechat = ['wechat', '公众号双封面'].includes(values.size?.trim().toLowerCase());
   const settings = {
     model,
     n: 1,

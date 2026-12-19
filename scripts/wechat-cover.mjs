@@ -185,8 +185,7 @@ async function outputPaths(values) {
 
 export async function wechatCover(values, generate) {
   const panels = coverPanels(values.resolution?.trim().toLowerCase() ?? '2k');
-  if (values['reuse-wide'] && values['reuse-square'])
-    throw new Error('只需指定一张要保留的封面。');
+  const offline = Boolean(values['reuse-wide'] && values['reuse-square']);
   const text = coverText(values);
   const order = values['reuse-square'] ? ['square', 'wide'] : ['wide', 'square'];
   const prompts = {};
@@ -195,7 +194,7 @@ export async function wechatCover(values, generate) {
       prompts[side] = brief(values, side, side === order[1], panels, text);
   }
   const paths = await outputPaths(values);
-  const release = await reserveOutputs(Object.values(paths));
+  const release = await reserveOutputs(offline ? [paths.combined] : Object.values(paths));
   const images = {};
   const result = {};
   let styleImage;
@@ -217,9 +216,9 @@ export async function wechatCover(values, generate) {
         bytes = images[side] === source.png ? source.bytes : PNG.sync.write(images[side]);
       }
       // Save before the next billed request, so a partial run can be resumed.
-      result[side] = await saveGenerated(paths[side], bytes);
+      result[side] = offline ? path.resolve(reuse) : await saveGenerated(paths[side], bytes);
       result[side + 'Size'] = images[side].width + 'x' + images[side].height;
-      console.error('[公众号] 已保存' + panel.label + ' ' + result[side]);
+      if (!offline) console.error('[公众号] 已保存' + panel.label + ' ' + result[side]);
       styleImage = bytes;
     }
     const combined = combine(images.wide, images.square);

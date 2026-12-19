@@ -80,6 +80,8 @@ node scripts/image-gen.mjs --size wechat --article-title "今年的第一杯春�
 
 双封面默认保存在 `history/wechat-cover-时间戳/`。展示 `path` 合成图，附上合成图、`wide` 和 `square` 的本地文件链接。默认尺寸依次为 2920×872、2048×872、2048×2048，以实际文件为准。对照两段原话检查主体、标题、禁用项和画风。看不到成图时说明未核验，发现偏差不要自动付费重试。
 
+两张单图均已保存时，可用 `--size wechat --reuse-wide wide.png --reuse-square square.png` 离线合成，按需指定 `--out`，不再传生成参数。此时为零次请求。只复用一侧时仅请求一次。
+
 用户只改方图时用 `--reuse-wide <已保存宽图.png> --square-prompt "新要求"`，只改宽图时用 `--reuse-square <已保存方图.png> --wide-prompt "新要求"`。复用的一侧不再传该侧的模式、文案或画面要求。用户明确要对比多种宽图时，保留同一张方图，只重做宽图，每版写到新目录。
 
 ## 调用与交付

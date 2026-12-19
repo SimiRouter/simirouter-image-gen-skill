@@ -222,7 +222,11 @@ node scripts/image-gen.mjs --prompt "山间小路，海报只写「山野来信�
 
 > 保留宽图，方图改成一片带露珠的嫩茶叶，沿用原来的水彩和晨光，不加文字。
 
-也可以反过来说“方图不动，把宽图标题改成「明前新茶」”。完整生成一套会发起 **2 次图片请求**，只改一边会发起 **1 次**。本地拼接不消耗生图额度。
+也可以反过来说“方图不动，把宽图标题改成「明前新茶」”。完整生成一套会发起 **2 次图片请求**，只改一边会发起 **1 次**。本地拼接不消耗生图额度。两张单图都在时可原地补合成图，无需密钥，原文件保持不变。
+
+```bash
+node scripts/image-gen.mjs --size wechat --reuse-wide ./tea/cover-wide.png --reuse-square ./tea/cover-square.png --out ./tea/recombined.png
+```
 
 <details>
 <summary>用脚本调用双封面（可选）</summary>

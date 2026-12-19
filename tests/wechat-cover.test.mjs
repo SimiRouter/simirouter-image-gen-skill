@@ -58,7 +58,7 @@ globalThis.fetch = async (url, init) => {
 `);
   return {
     dir,
-    run(args, outDir = './pair', sharedStyle = style) {
+    run(args, outDir = './pair', sharedStyle = style, key = 'offline-test-key') {
       writeFileSync(requestLog, '');
       writeFileSync(downloadLog, '');
       const result = spawnSync(
@@ -71,7 +71,7 @@ globalThis.fetch = async (url, init) => {
           encoding: 'utf8',
           env: {
             SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR,
-            HOME: dir, USERPROFILE: dir, CODEX_HOME: dir, IMAGE_GEN_API_KEY: 'offline-test-key',
+            HOME: dir, USERPROFILE: dir, CODEX_HOME: dir, IMAGE_GEN_API_KEY: key,
           },
           timeout: 15000,
         },
@@ -408,4 +408,22 @@ test('URL-only responses are downloaded without credentials and original referen
   assert.match(res.requests[1].body.images[0].image_url, /^data:image\/png;base64,/);
   assert.deepEqual(res.requests[1].body.images.slice(1), [{ image_url: ref }]);
   assertCovers(pair);
+});
+
+test('two existing panels can be recombined in place offline without credentials or overwrites', t => {
+  const {dir, run} = fixture(t);
+  const pair = path.join(dir,'pair');
+  mkdirSync(pair);
+  const left = solidPng(1024,436,red);
+  writeFileSync(path.join(pair,filenames[0]),left);
+  writeFileSync(path.join(pair,filenames[1]),solidPng(1024,1024,blue));
+  const args = ['--reuse-wide','pair/cover-wide.png','--reuse-square','pair/cover-square.png'];
+  const res = run(args, './pair', '', '');
+  assert.equal(res.status,0,res.stderr);
+  assert.deepEqual(res.requests,[]);
+  assert.deepEqual(res.downloads,[]);
+  assertCovers(pair,'1k');
+  assert.deepEqual(readFileSync(path.join(pair,filenames[0])),left);
+  assert.equal(run(args,'./pair','','').status,1);
+  assert.equal(run([...args,'--prompt','new'],'./other','','').status,1);
 });
