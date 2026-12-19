@@ -10,7 +10,9 @@
 帮我从 https://github.com/SimiRouter/simirouter-image-gen-skill 安装并默认使用 SimiRouter 生图 Skill。
 ```
 
-如果 Codex 已经在用 SimiRouter，Skill 会自动复用当前渠道的密钥。安装时只做离线检查，不生成图片，也不扣费。只有找不到可用密钥时，才会提示设置 `IMAGE_GEN_API_KEY`。
+**无需预装 Node.js 或 npm。** 启动器优先使用本地运行时，首次缺少时从 Node.js 官网下载并核验便携版到用户缓存。不会修改系统 PATH。网络受限时可使用含运行时的便携包，详见 [安装说明](./INSTALL.md)。
+
+如果 Codex 已经在用 SimiRouter，Skill 会自动复用当前渠道的密钥。运行时就绪后只做离线凭据检查，不生成图片，也不扣费。只有找不到可用密钥时，才会提示设置 `IMAGE_GEN_API_KEY`。
 
 [下载 ZIP 安装包](./simirouter-image-gen.zip) · [安装与排查](./INSTALL.md)
 
@@ -296,7 +298,14 @@ Skill 默认使用 `gpt-image-2.6-sunburst`，直接调用 [SimiRouter 图片生
 
 ## 直接运行脚本（可选）
 
-使用 Node.js 20 或更高版本，无需运行 `npm install`。在仓库根目录执行下列命令。第一条只检查配置，后两条分别会生成一张图片，消耗账户额度。
+在仓库根目录可以直接用以下启动器。后续示例中的 `node scripts/image-gen.mjs` 均可替换成同平台的启动命令。已装 Node.js 20+ 也可以直接用原命令。无需运行 `npm install`。
+
+| 平台 | 启动命令 |
+| --- | --- |
+| Windows | `powershell.exe -NoProfile -File ./scripts/run.ps1` |
+| macOS / Linux | `sh ./scripts/run.sh` |
+
+第一条只检查配置，后两条分别会生成一张图片，消耗账户额度。
 
 ```bash
 node scripts/image-gen.mjs --check

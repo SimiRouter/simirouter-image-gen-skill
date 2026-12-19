@@ -5,9 +5,9 @@ description: 通过 SimiRouter 生图、编辑图片、根据参考图生成新�
 
 # SimiRouter 生图
 
-从用户当前工作目录用 Node.js 20+ 调用本技能的 `scripts/image-gen.mjs` 绝对路径。输入图和输出路径相对于用户工作目录。默认让脚本把图片保存到该目录下的 `history/`，不要切换到技能目录。只有用户指定保存位置时才传 `--out` 或双封面的 `--out-dir`。以下示例以技能目录为起点。
+从用户当前工作目录调用技能内脚本的绝对路径。已装 Node.js 20+ 可直接用 `node "<技能目录>/scripts/image-gen.mjs"`。没有时，Windows 用 `powershell.exe -NoProfile -File "<技能目录>/scripts/run.ps1"`，macOS/Linux 用 `sh "<技能目录>/scripts/run.sh"`，参数相同。启动器会复用或首次下载校验便携运行时。输入图和输出路径相对于用户工作目录。默认让脚本把图片保存到该目录下的 `history/`，不要切换到技能目录。只有用户指定保存位置时才传 `--out` 或双封面的 `--out-dir`。以下示例以技能目录为起点。
 
-安装或升级时自动执行一次 `node scripts/image-gen.mjs --check`，只做离线检查。让脚本自动选择密钥，助手不要自行读取或展示配置原文。若 Codex 密钥未授权、已变更或没有生图权限，用 `--key-source env` 选择本机 `IMAGE_GEN_API_KEY`，缺少时再提示设置，详见 [INSTALL.md](./INSTALL.md)。创作时不重复检查或询问配置。
+安装或升级时通过上述入口执行一次 `--check`，运行时就绪后只做离线凭据检查。让脚本自动选择密钥，助手不要自行读取或展示配置原文。若 Codex 密钥未授权、已变更或没有生图权限，用 `--key-source env` 选择本机 `IMAGE_GEN_API_KEY`，缺少时再提示设置，详见 [INSTALL.md](./INSTALL.md)。创作时不重复检查或询问配置。
 
 ## 开始创作时引导选风格
 

@@ -6,11 +6,21 @@
 
 ## 给安装助手
 
-1. 确认有 Node.js 20 或更高版本。从仓库的 `main` 分支获取最新的 `simirouter-image-gen.zip`，解压到临时目录。也可以直接使用仓库中的源码。
+1. 从仓库的 `main` 分支获取最新的 `simirouter-image-gen.zip`，解压到临时目录。也可以直接使用仓库中的源码。
 2. 首次安装时，将 `simirouter-image-gen` 文件夹放到客户端的 skills 目录。Codex 默认使用 `~/.codex/skills/`，设置了 `CODEX_HOME` 时使用其下的 `skills/`。从源码安装时将技能文件夹命名为 `simirouter-image-gen`。
 3. 升级时找到已安装的同名技能，在原目录更新 `SKILL.md`、随包文档、`examples/` 和完整的 `scripts/`（含 `vendor/`）。保留用户自定义内容和现有密钥配置，避免创建嵌套目录或第二份技能。
-4. 安装或升级后自动在技能目录执行 `node scripts/image-gen.mjs --check`。只运行这次离线检查，不试生成、不显示配置原文，不要求用户手动授权或复制密钥。检查通过后告知已就绪。若客户端尚未发现新版本，刷新技能列表或开启新会话。
+4. 安装或升级后用下方平台启动器执行一次 `--check`。准备运行时后只做离线凭据检查，不试生成、不显示配置原文，不要求用户手动授权或复制密钥。检查通过后告知已找到凭据，实际生图权限和额度仍由网关验证。若客户端尚未发现新版本，刷新技能列表或开启新会话。
 5. 以后用户要求生图、编辑图片或用参考图生成新图时，按 [SKILL.md](./SKILL.md) 调用脚本。用户另有指定时遵从其选择。
+
+## 启动与依赖
+
+Windows 在技能目录运行 `powershell.exe -NoProfile -File ./scripts/run.ps1 --check`，macOS 和 Linux 运行 `sh ./scripts/run.sh --check`。创作时从用户工作目录使用启动脚本的绝对路径。
+
+- 无需用户预装 Node.js。启动器优先找技能根目录的 `runtime/node.exe` 或可执行的 `runtime/node`，其次找 PATH 中的 Node.js 20+，然后查用户缓存。已有运行时无需联网准备。
+- 均缺失时，Windows、macOS 和 Linux 常用的 x64、arm64 平台会从 [Node.js 官方目录](https://nodejs.org/dist/v24.24.0/) 下载 24.24.0 便携版，按随启动器固定的 SHA-256 校验后只提取运行程序和许可证。需要兼容该二进制的操作系统。Windows 用 PowerShell 和系统 .NET 解压，macOS / Linux 需要 sh、curl、tar、mktemp 和 sha256sum 或 shasum。其他平台可自行提供兼容的 Node.js 20+。
+- 默认缓存在 Windows 的 `%LOCALAPPDATA%/simirouter-image-gen/runtime` 或 Unix 的 `$XDG_CACHE_HOME/simirouter-image-gen/runtime`（默认 `~/.cache/simirouter-image-gen/runtime`）。用 `SIMIROUTER_RUNTIME_CACHE` 指定其他可写位置。无需管理员权限，不修改 PATH，无需 npm、Python 或额外图像软件。
+- 设 `SIMIROUTER_OFFLINE=1` 可禁止启动器下载运行时。该开关只管启动准备。生图和改图仍需联网访问网关，下载还需访问图片服务器，保存需要可写目录。查看风格和拼接本地双封面无需凭据。
+- 受限环境可将匹配平台的官方运行程序和许可证放入 `runtime/`，或用对应便携包。升级时保留手动配置的运行时。
 
 ## 自动检查的内容
 
