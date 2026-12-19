@@ -5,7 +5,7 @@ import { access, constants, lstat, mkdir, readFile, stat, writeFile } from 'node
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
-import { decodePng, historyPath, maxPngBytes, pngSignature, savePng } from './png.mjs';
+import { decodePng, historyPath, maxPngBytes, maxPngPixels, pngSignature, savePng } from './png.mjs';
 import { listStyles, styledPrompt } from './styles.mjs';
 import { parse as parseToml } from './vendor/smol-toml.cjs';
 
@@ -100,7 +100,18 @@ function imageSize(input, tier) {
     throw new Error('指定像素或 auto 时请省略 --resolution。');
   if (size.toLowerCase() === 'auto') return { size: 'auto' };
   const pixels = /^([1-9]\d*)\s*[xX×*＊]\s*([1-9]\d*)$/.exec(size);
-  if (pixels) return { size: pixels[1] + 'x' + pixels[2] };
+  if (pixels) {
+    const width = Number(pixels[1]);
+    const height = Number(pixels[2]);
+    if (width * height > maxPngPixels) {
+      const scale = Math.sqrt(maxPngPixels / (width * height));
+      const w = Math.floor(scale * width);
+      const h = Math.floor(scale * height);
+      const hint = w && h ? '可考虑接近原比例的 ' + w + 'x' + h + '。' : '';
+      throw new Error('指定尺寸超过本地 2400 万像素上限，未发送请求。' + hint);
+    }
+    return { size: width + 'x' + height };
+  }
   throw new Error('--size 请使用像素宽x高、宽高比或 auto。');
 }
 

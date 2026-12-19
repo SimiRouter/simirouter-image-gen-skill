@@ -2,6 +2,7 @@ import { open, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { PNG } from './vendor/pngjs.cjs';
 
+export const maxPngPixels = 24_000_000;
 export const maxPngBytes = 64 * 1024 * 1024;
 export const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
 
@@ -17,7 +18,7 @@ export function decodePng(bytes) {
     throw new Error('需要完整的 PNG 图片，最大 64 MB。');
   const width = bytes.readUInt32BE(16);
   const height = bytes.readUInt32BE(20);
-  if (!width || !height || width * height > 24_000_000)
+  if (!width || !height || width * height > maxPngPixels)
     throw new Error('PNG 尺寸无效或超过 2400 万像素。');
   try {
     return PNG.sync.read(bytes);

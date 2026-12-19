@@ -501,3 +501,12 @@ base_url='https://api.dwchainless.com/v1'`);
   const res = run(['--prompt', 'codex'], '', customHome);
   assert.equal(res.status, 0, res.stderr);
 });
+
+test('custom dimensions honor the local decoder limit before billing', t => {
+  const { run } = fixture(t, "return Response.json({data:[{b64_json:'" + png + "'}]});");
+  const large = run(['--prompt', 'test', '--size', '6400×4000']);
+  assert.equal(large.status, 1);
+  assert.match(large.stderr, /2400 万像素/);
+  assert.doesNotMatch(large.stderr, /开始请求/);
+  assert.equal(run(['--prompt', 'test', '--size', '6000x4000']).status, 0);
+});
