@@ -529,3 +529,16 @@ test('edits use the first local canvas ratio unless a size was specified', t => 
     assert.equal(res.status, 0, res.stderr);
   }
 });
+
+test('an active output reservation prevents the POST and no stale lock remains after failure', t => {
+  const {dir, run} = fixture(t, "return new Response('busy', {status:503});");
+  mkdirSync(path.join(dir,'held.png.simirouter-lock'));
+  const res = run(['--prompt','test','--out','held.png']);
+  assert.equal(res.status,1);
+  assert.match(res.stderr,/已有预留/);
+  assert.doesNotMatch(res.stderr,/开始请求/);
+  const failed = run(['--prompt','test','--out','new.png']);
+  assert.equal(failed.status,1);
+  assert.match(failed.stderr,/HTTP 503/);
+  assert.equal(existsSync(path.join(dir,'new.png.simirouter-lock')),false);
+});

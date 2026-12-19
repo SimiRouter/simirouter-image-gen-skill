@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { access, constants, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { access, constants, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
-import { decodePng, historyPath, maxPngBytes, maxPngPixels, pngSignature, savePng } from './png.mjs';
+import { decodePng, historyPath, maxPngBytes, maxPngPixels, pngSignature } from './png.mjs';
+import { reserveOutputs, saveGenerated } from './outputs.mjs';
 import { referenceRatio } from './reference-size.mjs';
 import { listStyles, styledPrompt } from './styles.mjs';
 import { parse as parseToml } from './vendor/smol-toml.cjs';
@@ -255,22 +256,21 @@ async function main() {
   if (!(await stat(dir)).isDirectory())
     throw new Error('请选择已有的输出目录。');
   await access(dir, constants.W_OK);
-  try {
-    await lstat(output);
-    throw new Error('输出文件已存在，请换一个文件名。');
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
   const body = { ...settings, prompt: styledPrompt(prompt, values), ...dimensions };
   if (images.length) body.images = images;
-  const { bytes, png, url } = await requestImage(body, credentials, apiTimeout, taskStarted);
+  const release = await reserveOutputs([output]);
   try {
-    await savePng(output, bytes);
-  } catch (error) {
-    error.url = url;
-    throw error;
+    const { bytes, png, url } = await requestImage(body, credentials, apiTimeout, taskStarted);
+    try {
+      const saved = await saveGenerated(output, bytes);
+      console.log(JSON.stringify({ path: saved, size: png.width + 'x' + png.height, url }));
+    } catch (error) {
+      error.url = url;
+      throw error;
+    }
+  } finally {
+    await release();
   }
-  console.log(JSON.stringify({ path: output, size: png.width + 'x' + png.height, url }));
 }
 
 async function requestImage(body, credentials, apiTimeout, taskStarted) {

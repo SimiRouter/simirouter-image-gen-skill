@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { open, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { PNG } from './vendor/pngjs.cjs';
@@ -7,7 +8,7 @@ export const maxPngBytes = 64 * 1024 * 1024;
 export const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
 
 export function historyPath(prefix, extension = '') {
-  return path.resolve('history', prefix + '-' + Date.now() + extension);
+  return path.resolve('history', prefix + '-' + Date.now() + String(randomInt(1_000_000)).padStart(6, '0') + extension);
 }
 
 export function decodePng(bytes) {

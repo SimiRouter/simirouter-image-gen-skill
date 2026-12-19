@@ -1,7 +1,8 @@
-import { access, constants, lstat, mkdir, readFile } from 'node:fs/promises';
+import { access, constants, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PNG } from './vendor/pngjs.cjs';
-import { decodePng, historyPath, savePng } from './png.mjs';
+import { decodePng, historyPath } from './png.mjs';
+import { reserveOutputs, saveGenerated } from './outputs.mjs';
 import { typography, visualStyle } from './styles.mjs';
 
 // Request multiples of 16, then trim the wide cover to approximately 2.35:1.
@@ -179,14 +180,6 @@ async function outputPaths(values) {
   };
   await mkdir(dir, { recursive: true });
   await access(dir, constants.W_OK);
-  for (const file of Object.values(paths)) {
-    try {
-      await lstat(file);
-      throw new Error('输出文件已存在，请选择新的文件名或目录。');
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }
   return paths;
 }
 
@@ -202,6 +195,7 @@ export async function wechatCover(values, generate) {
       prompts[side] = brief(values, side, side === order[1], panels, text);
   }
   const paths = await outputPaths(values);
+  const release = await reserveOutputs(Object.values(paths));
   const images = {};
   const result = {};
   let styleImage;
@@ -223,17 +217,18 @@ export async function wechatCover(values, generate) {
         bytes = images[side] === source.png ? source.bytes : PNG.sync.write(images[side]);
       }
       // Save before the next billed request, so a partial run can be resumed.
-      await savePng(paths[side], bytes);
-      result[side] = paths[side];
+      result[side] = await saveGenerated(paths[side], bytes);
       result[side + 'Size'] = images[side].width + 'x' + images[side].height;
-      console.error('[公众号] 已保存' + panel.label + ' ' + paths[side]);
+      console.error('[公众号] 已保存' + panel.label + ' ' + result[side]);
       styleImage = bytes;
     }
     const combined = combine(images.wide, images.square);
-    await savePng(paths.combined, PNG.sync.write(combined));
-    return { path: paths.combined, size: combined.width + 'x' + combined.height, ...result };
+    const saved = await saveGenerated(paths.combined, PNG.sync.write(combined));
+    return { path: saved, size: combined.width + 'x' + combined.height, ...result };
   } catch (error) {
     if (Object.keys(result).length) error.partial = result;
     throw error;
+  } finally {
+    await release();
   }
 }
