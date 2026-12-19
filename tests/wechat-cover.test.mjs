@@ -490,3 +490,29 @@ test('batch cover variants keep one square across independent output folders', t
   assert.notEqual(results[0].path,results[1].path);
   assert.deepEqual(readFileSync(results[0].square),readFileSync(results[1].square));
 });
+
+test('explicit title modes override prior text and switching job type resets the cover tier', t => {
+  const {dir,run} = fixture(t);
+  const save = parameters => writeFileSync(path.join(dir,'old.json'), JSON.stringify({
+    schema:'simirouter-image-gen/1',referenceCount:0,parameters,
+  }));
+  const preview = (...args) => {
+    const result = run(['--dry-run','--from-history','old.json',...args],'./pair','','');
+    assert.equal(result.status,0,result.stderr);
+    return JSON.parse(result.stdout).requests;
+  };
+  save({size:'16:9',resolution:'4k',prompt:'春茶','prompt-mode':'creative'});
+  assert.equal(preview()[0].size,'2048x880');
+  assert.equal(preview('--resolution','4k')[0].size,'3840x1648');
+  save({size:'wechat',prompt:'春茶','wide-text':'旧标题','square-text':'旧方图'});
+  const wide = preview('--wide-mode','short')[0];
+  assert.match(wide.prompt,/提炼/);
+  assert.doesNotMatch(wide.prompt,/旧标题/);
+  writeFileSync(path.join(dir,'w.png'),solidPng(1024,436,red));
+  writeFileSync(path.join(dir,'s.png'),solidPng(1024,1024,blue));
+  const args = ['--edit-square','s.png','--reuse-wide','w.png','--square-prompt','替换标题'];
+  assert.doesNotMatch(preview(...args)[0].prompt,/本图只写.*旧方图/);
+  const changed = preview(...args,'--square-text','新方图')[0];
+  assert.match(changed.prompt,/本图只写.*新方图/);
+  assert.doesNotMatch(changed.prompt,/旧方图/);
+});

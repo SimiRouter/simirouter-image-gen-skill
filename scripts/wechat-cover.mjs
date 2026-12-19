@@ -100,9 +100,11 @@ function brief(values, side, hasStyleImage, panels, text) {
       '按本图要求独立构图，不照搬参考图的文字、排版或未要求的主体。若有其他参考图，按其原顺序使用。',
     referenceRoles(values, Number(hasStyleImage) + Number(editing)),
     description && '本图的独立要求（主体、布局和禁用项）：' + description,
-    editing && !text[side] && !(side === 'wide' && text.mode === 'visual')
-      ? '除非明确要求更改文字，保留第一张图已有的文字和标点，不额外加字。'
-      : lettering(side, text, description),
+    editing && values.inheritedText
+      ? '原稿文案仅供识别：' + text[side] + '。若本次要求改字或删字，以新要求为准；否则保留原文与标点。'
+      : editing && !text[side] && !(side === 'wide' && text.mode)
+        ? '除非明确要求更改文字，保留第一张图已有的文字和标点，不额外加字。'
+        : lettering(side, text, description),
     titleDesign(side, text, values.font),
     '不添加签名、水印或额外标签。',
   ].filter(Boolean).join('\n');

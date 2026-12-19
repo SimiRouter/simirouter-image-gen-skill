@@ -64,13 +64,22 @@ export async function inheritSettings(values, file) {
       record.roles.every(role => typeof role === 'string')) values['image-role'] = record.roles;
   const explicitSize = values.size !== undefined;
   const overrideTier = values.resolution !== undefined;
+  const wasCover = prior.size === 'wechat';
+  const isCover = explicitSize ? /^(wechat|公众号双封面)$/i.test(values.size.trim()) : wasCover;
+  const changedMode = values['wide-mode'] !== undefined;
+  const editing = values['edit-wide'] ? 'wide' : values['edit-square'] ? 'square' : null;
+  if (editing && !inputs && record.referenceCount)
+    console.error('[历史] 仅使用本次指定的两张封面，未加载原有的用户参考图。');
   for (const key of keys) {
     if (values[key] !== undefined || typeof prior[key] !== 'string') continue;
-    if (key === 'resolution' && explicitSize && !/^(wechat|公众号双封面)$/i.test(values.size.trim())) continue;
+    if (key === 'resolution' && explicitSize && (!isCover || !wasCover)) continue;
+    if (!isCover && /^(wide-|square-|article-title)/.test(key)) continue;
+    if (isCover && key === 'prompt-mode') continue;
     if (key === 'size' && overrideTier && !/[:：]|^wechat$|^公众号双封面$/i.test(prior[key])) continue;
     if (/^wide-/.test(key) && values['reuse-wide'] || /^square-/.test(key) && values['reuse-square']) continue;
     if (key === 'wide-mode' && values['wide-text'] !== undefined) continue;
-    if (key === 'wide-text' && ['visual', 'full'].includes(values['wide-mode'])) continue;
+    if (key === 'wide-text' && changedMode) continue;
+    if (key === editing + '-text') values.inheritedText = true;
     values[key] = prior[key];
   }
   if (prior.size === 'wechat') {
