@@ -562,3 +562,26 @@ test('download-only handles transient GET errors offline from API credentials an
   assert.equal(JSON.parse(res.stdout).path, path.join(dir, 'saved.png'));
   assert.equal(readFileSync(path.join(dir, 'saved.png')).toString('base64'), png);
 });
+
+test('explicit key sources are strict and a changed authorized auth key is not reused', t => {
+  const { dir, run } = fixture(t, `
+    assert.equal(init.headers.Authorization,'Bearer offline-test-key');
+    return Response.json({data:[{b64_json:'${png}'}]});
+  `);
+  const folder = path.join(dir, '.codex');
+  mkdirSync(folder);
+  const config = path.join(folder, 'config.toml');
+  const auth = path.join(folder, 'auth.json');
+  writeFileSync(auth, JSON.stringify({OPENAI_API_KEY:'one-fixture'}));
+  assert.equal(run(['--confirm-codex-key']).status, 0);
+  const router = "model_provider='work'\n[model_providers.work]\nbase_url='https://api.dwchainless.com/v1'\n";
+  writeFileSync(config, router + "experimental_bearer_token='provider-fixture'");
+  assert.equal(run(['--key-source','env','--prompt','image']).status, 0);
+  assert.equal(run(['--key-source','env','--check'], '').status, 1);
+  assert.match(run(['--key-source','codex','--check']).stdout, /config.toml/);
+  writeFileSync(config,router);
+  writeFileSync(auth, JSON.stringify({OPENAI_API_KEY:'two-fixture'}));
+  assert.match(run(['--check']).stdout,/IMAGE_GEN_API_KEY/);
+  assert.equal(run(['--key-source','codex','--check']).status,1);
+  assert.equal(run(['--key-source','bad','--check']).status,1);
+});

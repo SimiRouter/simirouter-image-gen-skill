@@ -17,12 +17,14 @@
 脚本从 `$CODEX_HOME`（默认 `~/.codex`）读取 Codex 配置。根据 `config.toml` 中的 `model_provider` 选择 `[model_providers.渠道名字]`，已选 profile 的设置优先。只有当前渠道的 `base_url` 指向 `https://api.dwchainless.com` 时才自动复用它的密钥，渠道名称可以自定义。
 
 1. 优先使用当前渠道的 `experimental_bearer_token`。
-2. 没有可用的渠道令牌时，读取 `auth.json` 顶层的 `OPENAI_API_KEY`，跳过 ChatGPT 登录凭据。旧版在本机单独确认过的相同密钥仍可使用。
+2. 没有可用的渠道令牌时，读取 `auth.json` 顶层的 `OPENAI_API_KEY`，跳过 ChatGPT 登录凭据。旧版在本机单独确认过的相同密钥仍可使用。已有授权记录与 auth.json 中的新密钥不匹配时，跳过该密钥。
 3. 找不到可复用的密钥时，自动读取 `IMAGE_GEN_API_KEY`。
 
 检查只显示凭据来源，不联网，不修改 Codex 配置。实际调用时由网关验证密钥、模型权限和额度。
 
-## 仅在提示缺少密钥时
+## 缺少密钥或生图权限不足时
+
+默认 `--key-source auto`。要单独使用环境变量，传 `--key-source env`，可与 `--check` 配合。只接受已识别的 Codex 凭据时用 `--key-source codex`。显式来源不可用会停止。Codex 的密钥未授权、已变更或没有生图权限时，请使用环境变量。不要在请求结果未知时换密钥重发。
 
 在 [SimiRouter 密钥管理](https://api.dwchainless.com/keys) 创建可用于生图的密钥，通过客户端私密环境变量设置 `IMAGE_GEN_API_KEY`。需要时可在[模型与价格](https://api.dwchainless.com/pricing)核对分组权限。请勿把密钥发到聊天或提交到 Git。
 

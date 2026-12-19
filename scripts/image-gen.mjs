@@ -73,17 +73,24 @@ async function activeRouter() {
 const approvalFile = path.join(homedir(), '.simirouter-image-gen', 'approved-key.sha256');
 const fingerprint = (key) => createHash('sha256').update(key).digest('hex');
 
-async function resolveApiKey() {
+async function resolveApiKey(mode = 'auto') {
+  if (!['env', 'codex', 'auto'].includes(mode)) throw new Error('--key-source 可选 auto、env 或 codex。');
+  if (mode === 'env') {
+    const key = usableKey(process.env.IMAGE_GEN_API_KEY);
+    if (!key) throw new Error('未设置有效的 IMAGE_GEN_API_KEY。');
+    return { key, source: 'IMAGE_GEN_API_KEY' };
+  }
   const router = await activeRouter();
   const token = usableKey(router?.experimental_bearer_token);
   if (token) return { key: token, source: 'Codex config.toml' };
   // Older installations may have explicitly approved a SimiRouter key.
-  const approved = router ? '' : (await localText(approvalFile)).trim();
+  const approved = (await localText(approvalFile)).trim();
   if (router || approved) {
     const key = await codexKey();
-    if (key && (router || fingerprint(key) === approved))
+    if (key && (approved ? fingerprint(key) === approved : router))
       return { key, source: 'Codex auth.json' };
   }
+  if (mode === 'codex') throw new Error('未找到已授权的 Codex 生图凭据。');
   const fallback = usableKey(process.env.IMAGE_GEN_API_KEY);
   if (fallback) return { key: fallback, source: 'IMAGE_GEN_API_KEY' };
   throw new Error('未找到可用的 SimiRouter 密钥，请设置环境变量 IMAGE_GEN_API_KEY。');
@@ -166,6 +173,7 @@ async function main() {
   const { values } = parseArgs({
     options: {
       'download-only': { type: 'string' },
+      'key-source': { type: 'string' },
       check: { type: 'boolean' },
       'list-styles': { type: 'boolean' },
       style: { type: 'string' },
@@ -215,7 +223,7 @@ async function main() {
     console.log(JSON.stringify(await wechatCover(values)));
     return;
   }
-  if (!path.isAbsolute(codexHome)) throw new Error('CODEX_HOME 须为绝对路径。');
+  if ((values['key-source'] !== 'env' || values['confirm-codex-key']) && !path.isAbsolute(codexHome)) throw new Error('CODEX_HOME 须为绝对路径。');
   if (values['confirm-codex-key']) {
     const key = await codexKey();
     if (!key) throw new Error('Codex 配置中没有可授权的 API Key。');
@@ -224,9 +232,9 @@ async function main() {
     console.log('已记录此 Key 用于 SimiRouter 的本机授权，未联网。');
     return;
   }
-  const credentials = await resolveApiKey();
+  const credentials = await resolveApiKey(values['key-source']);
   if (values.check) {
-    console.log(`离线检查通过，凭据来源为 ${credentials.source}。`);
+    console.log(`离线检查通过，凭据来源为 ${credentials.source}。尚未联网验证生图权限和额度。`);
     return;
   }
   if (
