@@ -96,10 +96,14 @@ export function typography(value) {
 }
 
 export function styledPrompt(prompt, values) {
+  const mode = values['prompt-mode'] ?? 'smart';
+  if (mode === 'original') return prompt;
   const style = visualStyle(values.style);
   const font = typography(values.font);
   return [
     prompt,
+    values.image?.length && '仅改动本次指定内容，保留未要求改变的主体身份、产品细节、镜头和构图。用户指定的新姿态、场景或画幅优先。',
+    mode === 'creative' && '可围绕指定主题主动设计独特的视觉构思，用构图、光影和材质突出主体，保留全部明确要求与文案。',
     style && '画面风格：' + style,
     font && '仅对要求展示的文字应用以下字形和排版，不额外添加文字：' + font,
   ].filter(Boolean).join('\n');

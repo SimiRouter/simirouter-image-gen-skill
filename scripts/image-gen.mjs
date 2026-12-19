@@ -188,6 +188,7 @@ async function main() {
       font: { type: 'string' },
       'confirm-codex-key': { type: 'boolean' },
       prompt: { type: 'string' },
+      'prompt-mode': { type: 'string' },
       image: { type: 'string', multiple: true, default: [] },
       model: { type: 'string' },
       size: { type: 'string' },
@@ -274,6 +275,11 @@ async function main() {
   if (!Number.isInteger(apiTimeout) || apiTimeout < 1 || apiTimeout > 3600)
     throw new Error('--timeout 须为 1 到 3600 秒。该超时只限制 SimiRouter 请求。');
   const model = values.model || process.env.IMAGE_GEN_MODEL || defaultModel;
+  const mode = values['prompt-mode'] ?? 'smart';
+  if (!['original', 'smart', 'creative'].includes(mode)) throw new Error('--prompt-mode 可选 original、smart、creative。');
+  if (isWechat && values['prompt-mode']) throw new Error('公众号双封面使用独立的构图及文案规则。');
+  if (mode === 'original' && (values.style || values.font))
+    throw new Error('原样模式请把画风与字形直接写入 --prompt。');
   const settings = {
     model,
     n: 1,
@@ -298,9 +304,9 @@ async function main() {
   }
   if (coverOptions.some(key => values[key] !== undefined))
     throw new Error('公众号双封面参数须配合 --size wechat 使用。');
-  const prompt = values.prompt?.trim() ||
+  const prompt = mode === 'original' ? values.prompt : values.prompt?.trim() ||
     (values.image.length ? '根据参考图生成一张新图，保留主体和主要构图。' : '');
-  if (!prompt) throw new Error('请通过 --prompt 描述想生成的图片。');
+  if (!prompt?.trim()) throw new Error('请通过 --prompt 描述想生成的图片。');
   const images = [];
   let ratio;
   for (const file of values.image) {

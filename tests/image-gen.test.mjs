@@ -331,7 +331,7 @@ test('style list works offline without any key and presets support free text', a
 test('ratio and tier defaults apply to generation and editing', (t) => {
   const { run } = fixture(t, `
     const { prompt, size, resolution } = JSON.parse(init.body);
-    assert.equal(size + '/' + resolution, prompt);
+    assert.equal(size + '/' + resolution, prompt.split('\\n')[0]);
     return Response.json({data:[{url:'https://example.com/result.png'}]});`);
   for (const [expected, ...args] of [
     ['4:3/2k', '--size', '4:3', '--resolution', '2K'],
@@ -514,7 +514,7 @@ test('custom dimensions honor the local decoder limit before billing', t => {
 test('edits use the first local canvas ratio unless a size was specified', t => {
   const { dir, run } = fixture(t, `
     const body = JSON.parse(init.body);
-    assert.equal(body.size + '/' + (body.resolution ?? '-'), body.prompt);
+    assert.equal(body.size + '/' + (body.resolution ?? '-'), body.prompt.split('\\n')[0]);
     return Response.json({ data: [{ b64_json: '${png}' }] });
   `);
   const bytes = Buffer.from(png, 'base64');
@@ -617,4 +617,16 @@ test('dry-run previews final parameters without credentials, API, input data or 
   assert.equal(existsSync(path.join(dir,'history')),false);
   assert.equal(run(['--dry-run','--download-only','https://example.com/'], '').status,1);
   assert.equal(run(['--dry-run','--confirm-codex-key'], '').status,1);
+});
+
+test('prompt modes preserve literal copy or add only the intended creative and edit constraints', t => {
+  const {run} = fixture(t, 'process.abort()');
+  const original = '  exact 「春茶」\ntext  ';
+  const preview = (...args) => run(['--dry-run','--prompt',original,'--image','https://example.com/source', ...args], '');
+  const prompt = res => JSON.parse(res.stdout).requests[0].prompt;
+  assert.equal(prompt(preview('--prompt-mode','original')),original);
+  assert.match(prompt(preview()), /保留未要求改变/);
+  assert.match(prompt(preview('--prompt-mode','creative')), /独特的视觉构思/);
+  assert.equal(preview('--prompt-mode','original','--font','行书').status,1);
+  assert.equal(preview('--prompt-mode','unknown').status,1);
 });
