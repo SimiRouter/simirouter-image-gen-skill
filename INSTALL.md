@@ -47,3 +47,7 @@ Remove-Variable secret
 ```
 
 脚本随包附带 [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) 用于读取 TOML，以及 [pngjs 7.0.0](https://www.npmjs.com/package/pngjs/v/7.0.0) 的同步 PNG 编解码器用于本地拼接双封面。许可证保留在 [TOML 解析器](./scripts/vendor/smol-toml.cjs) 和 [PNG 编解码器](./scripts/vendor/pngjs.cjs) 开头。无需额外安装依赖。
+
+## 网关报错
+
+400 先检查参数和参考图，401、403 核对凭据来源及模型权限，429 检查频率和额度。服务提供的等待时间、请求 ID 可用于核对记录。网络中断、超时或上游异常时先查使用日志。脚本不会自动重发生成请求。

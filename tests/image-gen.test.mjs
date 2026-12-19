@@ -585,3 +585,21 @@ test('explicit key sources are strict and a changed authorized auth key is not r
   assert.equal(run(['--key-source','codex','--check']).status,1);
   assert.equal(run(['--key-source','bad','--check']).status,1);
 });
+
+test('gateway errors distinguish permissions and throttling without retrying or echoing arbitrary data', t => {
+  const { run } = fixture(t,`
+    if (globalThis.attempted) process.abort();
+    globalThis.attempted = true;
+    const status = Number(JSON.parse(init.body).prompt);
+    return new Response('private payload', {status, headers:{
+      'Retry-After':'90','x-request-id': status === 403 ? 'offline-test-key' : 'req-42'}});
+  `);
+  for (const [status, reason] of [[400,/参数/],[401,/凭据未通过/],[403,/模型权限/],[429,/请求受限/],[503,/上游服务/]]) {
+    const r = run(['--prompt',String(status)]);
+    assert.equal(r.status,1);
+    assert.match(r.stderr,reason);
+    assert.match(r.stderr,/90 秒/);
+    if (status !== 403) assert.match(r.stderr,/req-42/);
+    assert.doesNotMatch(r.stderr,/private payload|offline-test-key/);
+  }
+});

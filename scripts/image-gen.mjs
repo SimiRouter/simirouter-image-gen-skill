@@ -313,6 +313,29 @@ async function main() {
   }
 }
 
+function gatewayError(response, credentials) {
+  const { status, headers } = response;
+  const message = {
+    400: '请核对提示词、尺寸、参考图和请求参数。',
+    401: '凭据未通过验证，请检查所选来源。',
+    403: '请核对模型权限、渠道分组和访问限制。',
+    429: '请求受限，请检查额度和频率。',
+    502: '上游网关异常。',
+    503: '上游服务暂不可用。',
+    504: '上游响应超时。',
+  }[status] ?? '请求未成功。';
+  const retry = headers.get('retry-after');
+  const wait = /^\d{1,8}$/.test(retry) ? Number(retry)
+    : /^\w{3}, .* GMT$/.test(retry) ? Math.ceil((Date.parse(retry) - Date.now()) / 1000) : 0;
+  const id = headers.get('x-request-id');
+  const details = [message, '凭据来源 ' + credentials.source + '。',
+    wait > 0 && '服务建议等待 ' + wait + ' 秒。',
+    id && /^[\w.-]{1,96}$/.test(id) && !id.includes(credentials.key) && !/^sk-/i.test(id) && '请求 ID ' + id + '。',
+    '请先核对使用日志，未自动重发。',
+  ].filter(Boolean);
+  return new Error('SimiRouter 返回 HTTP ' + status + '，' + details.join(''));
+}
+
 async function requestImage(body, credentials, apiTimeout, taskStarted) {
   const payload = JSON.stringify(body);
   const apiStarted = performance.now();
@@ -335,16 +358,13 @@ async function requestImage(body, credentials, apiTimeout, taskStarted) {
     raw = await response.text();
   } catch (error) {
     process.stderr.write(`[SimiRouter API] 请求失败，等待 ${((performance.now() - apiStarted) / 1000).toFixed(3)} 秒。\n`);
-    throw error;
+    if (error.name === 'TimeoutError') throw error;
+    throw new Error('请求结果未知，请先核对使用日志，勿重复生成。', { cause: error });
   }
   const apiFinished = performance.now();
   if (!response.ok) {
     process.stderr.write(`[SimiRouter API] HTTP ${response.status}，耗时 ${((apiFinished - apiStarted) / 1000).toFixed(3)} 秒。\n`);
-    throw new Error(
-      'SimiRouter 返回 HTTP ' +
-        response.status +
-        '，请核对密钥分组、模型权限和使用日志。'
-    );
+    throw gatewayError(response, credentials);
   }
   const result = JSON.parse(raw);
   const image = result?.data?.[0];
