@@ -710,3 +710,13 @@ test('offline version metadata matches the actual styles and fonts', t => {
   assert.equal(version.stylePresets,Object.keys(catalog.styles).length);
   assert.equal(version.fontPresets,Object.keys(catalog.fonts).length);
 });
+
+test('dry-run validates an explicit output parent and option values without creating directories', t => {
+  const {dir,run} = fixture(t,'process.abort()');
+  const args = ['--dry-run','--prompt','test','--count','2'];
+  assert.equal(run([...args,'--out','missing/pic.png'],'').status,1);
+  assert.equal(existsSync(path.join(dir,'missing')),false);
+  assert.equal(run([...args,'--key-source','bad'],'').status,1);
+  assert.equal(run([...args,'--out','ok.png'],'').status,0);
+  assert.equal(existsSync(path.join(dir,'ok-01.png.simirouter-lock')),false);
+});

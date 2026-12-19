@@ -162,7 +162,7 @@ async function singleOutput(out, preview = false) {
   const output = out ? path.resolve(out) : historyPath('generated-image', '.png');
   if (path.extname(output).toLowerCase() !== '.png')
     throw new Error('请选择 .png 输出路径。');
-  if (preview) return output;
+  if (preview && !out) return output;
   const dir = path.dirname(output);
   if (!out) await mkdir(dir, { recursive: true });
   if (!(await stat(dir)).isDirectory()) throw new Error('请选择已有的输出目录。');
@@ -241,6 +241,8 @@ async function main() {
   }
   if (values['from-history'] !== undefined) await inheritSettings(values, values['from-history']);
   const preview = values['dry-run'];
+  if (values['key-source'] !== undefined && !['auto','env','codex'].includes(values['key-source']))
+    throw new Error('--key-source 可选 auto、env 或 codex。');
   if (preview && (values.check || values['confirm-codex-key'] || values['list-styles']))
     throw new Error('--dry-run 仅用于预览创作任务。');
   if (values['download-only'] !== undefined) {
