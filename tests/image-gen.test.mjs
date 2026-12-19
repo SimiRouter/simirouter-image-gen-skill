@@ -701,3 +701,12 @@ test('compact style discovery and SVG previews work without API or credentials',
   assert.match(readFileSync(path.join(dir,'samples','品牌极简.svg'),'utf8'),/<svg/);
   assert.equal(run(['--style-cards','all','--dry-run'],'').status,1);
 });
+
+test('offline version metadata matches the actual styles and fonts', t => {
+  const {run} = fixture(t,'process.abort()');
+  const version = JSON.parse(run(['--version'],'').stdout);
+  const catalog = JSON.parse(run(['--list-styles'],'').stdout);
+  assert.match(version.version,/^\d+\.\d+\.\d+$/);
+  assert.equal(version.stylePresets,Object.keys(catalog.styles).length);
+  assert.equal(version.fontPresets,Object.keys(catalog.fonts).length);
+});

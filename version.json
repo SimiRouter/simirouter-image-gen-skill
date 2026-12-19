@@ -1,0 +1,7 @@
+{
+  "name": "simirouter-image-gen",
+  "version": "1.4.0",
+  "runtime": "Node.js 20+ or the verified portable Node.js 24.24.0 launcher",
+  "stylePresets": 36,
+  "fontPresets": 5
+}

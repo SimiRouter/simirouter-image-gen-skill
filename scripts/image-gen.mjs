@@ -190,6 +190,7 @@ async function main() {
       check: { type: 'boolean' },
       'style-cards': { type: 'string' },
       'style-groups': { type: 'boolean' },
+      version: { type: 'boolean' },
       'style-info': { type: 'string' },
       'list-styles': { type: 'boolean' },
       style: { type: 'string' },
@@ -209,6 +210,10 @@ async function main() {
       timeout: { type: 'string', default: '600' },
     },
   });
+  if (values.version) {
+    console.log(await readFile(new URL('../version.json', import.meta.url), 'utf8'));
+    return;
+  }
   if (values['style-cards'] !== undefined || values['style-info'] !== undefined || values['style-groups']) {
     const selected = ['style-cards', 'style-info', 'style-groups'].filter(k => values[k] !== undefined);
     if (selected.length !== 1 || values.image.length || Object.keys(values).some(k =>
