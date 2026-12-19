@@ -189,6 +189,7 @@ async function main() {
       'confirm-codex-key': { type: 'boolean' },
       prompt: { type: 'string' },
       'prompt-mode': { type: 'string' },
+      'image-role': { type: 'string', multiple: true },
       image: { type: 'string', multiple: true, default: [] },
       model: { type: 'string' },
       size: { type: 'string' },
@@ -280,6 +281,10 @@ async function main() {
   if (isWechat && values['prompt-mode']) throw new Error('公众号双封面使用独立的构图及文案规则。');
   if (mode === 'original' && (values.style || values.font))
     throw new Error('原样模式请把画风与字形直接写入 --prompt。');
+  const roles = values['image-role'];
+  if (roles && (roles.length !== values.image.length || roles.some(role => !role.trim())))
+    throw new Error('每张 --image 须按顺序对应一个非空 --image-role。');
+  if (roles && mode === 'original') throw new Error('原样模式请在提示词中直接说明参考图分工。');
   const settings = {
     model,
     n: 1,

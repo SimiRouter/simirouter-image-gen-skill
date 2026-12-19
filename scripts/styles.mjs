@@ -95,6 +95,15 @@ export function typography(value) {
   return Object.hasOwn(fonts, name) ? fonts[name] : name;
 }
 
+export function referenceRoles(values, offset = 0) {
+  const roles = values['image-role'];
+  if (!roles) return '';
+  return [
+    '按以下分工使用参考图，各图仅提供对应属性，避免混用人物身份和未指定的元素。',
+    ...roles.map((role, index) => '参考图 ' + (offset + index + 1) + '：' + role.trim()),
+  ].join('\n');
+}
+
 export function styledPrompt(prompt, values) {
   const mode = values['prompt-mode'] ?? 'smart';
   if (mode === 'original') return prompt;
@@ -102,6 +111,7 @@ export function styledPrompt(prompt, values) {
   const font = typography(values.font);
   return [
     prompt,
+    referenceRoles(values),
     values.image?.length && '仅改动本次指定内容，保留未要求改变的主体身份、产品细节、镜头和构图。用户指定的新姿态、场景或画幅优先。',
     mode === 'creative' && '可围绕指定主题主动设计独特的视觉构思，用构图、光影和材质突出主体，保留全部明确要求与文案。',
     style && '画面风格：' + style,

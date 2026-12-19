@@ -630,3 +630,15 @@ test('prompt modes preserve literal copy or add only the intended creative and e
   assert.equal(preview('--prompt-mode','original','--font','行书').status,1);
   assert.equal(preview('--prompt-mode','unknown').status,1);
 });
+
+test('reference roles respect image order and the extra series reference on the second panel', t => {
+  const {run} = fixture(t,'process.abort()');
+  const args = ['--dry-run','--prompt','人物','--image','https://example.com/a','--image','https://example.com/b',
+    '--image-role','人物身份','--image-role','服装材质'];
+  const normal = JSON.parse(run(args,'').stdout).requests;
+  assert.match(normal[0].prompt,/参考图 1：人物身份\n参考图 2：服装材质/);
+  const covers = JSON.parse(run([...args,'--size','wechat'],'').stdout).requests;
+  assert.match(covers[0].prompt,/参考图 1：人物身份/);
+  assert.match(covers[1].prompt,/参考图 2：人物身份\n参考图 3：服装材质/);
+  assert.equal(run(args.slice(0,-2),'').status,1);
+});

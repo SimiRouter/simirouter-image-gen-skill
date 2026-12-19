@@ -3,7 +3,7 @@ import path from 'node:path';
 import { PNG } from './vendor/pngjs.cjs';
 import { decodePng, historyPath } from './png.mjs';
 import { reserveOutputs, saveGenerated } from './outputs.mjs';
-import { typography, visualStyle } from './styles.mjs';
+import { referenceRoles, typography, visualStyle } from './styles.mjs';
 
 // Request multiples of 16, then trim the wide cover to approximately 2.35:1.
 function coverPanels(resolution) {
@@ -91,6 +91,7 @@ function brief(values, side, hasStyleImage, panels, text) {
     style && '统一视觉风格：' + style,
     hasStyleImage && '第一张参考图是同系列已完成的封面。严格匹配其色板、光线、材质、笔触和渲染方式。' +
       '按本图要求独立构图，不照搬参考图的文字、排版或未要求的主体。若有其他参考图，按其原顺序使用。',
+    referenceRoles(values, Number(hasStyleImage)),
     description && '本图的独立要求（主体、布局和禁用项）：' + description,
     lettering(side, text, description),
     titleDesign(side, text, values.font),

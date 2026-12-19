@@ -294,7 +294,11 @@ Skill 默认使用 `gpt-image-2.6-sunburst`，直接调用 [SimiRouter 图片生
 
 改图时附上原图，比如“保留杯子的形状和商标，把背景换成浅蓝色，做成 3:4 的 2K 海报”。
 
-**合成**时按顺序附图，比如“把第一张图里的杯子放到第二张图的桌上，按现场光线补上阴影”。本地参考图会随请求上传到 SimiRouter。
+**合成**时按顺序附图，比如“把第一张图里的杯子放到第二张图的桌上，按现场光线补上阴影”。本地参考图会随请求上传到 SimiRouter。需要分工时给每一张图按顺序配一个 `--image-role`，同样适用于双封面。例如以下命令只预览。
+
+```bash
+node scripts/image-gen.mjs --dry-run --image person.jpg --image clothes.png --image scene.jpg --image-role "人物身份与发型" --image-role "服装款式和材质" --image-role "街景与光线" --prompt "人物走在街道上"
+```
 
 ## 直接运行脚本（可选）
 
